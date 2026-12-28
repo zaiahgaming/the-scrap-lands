@@ -24,7 +24,7 @@ export function spawnRobot(W, type, pos, x = {}) {
 export function hurtRobot(W, b, n, by) {
   if (!W.robots.has(b.id)) return; b.hp -= n; b.mad = by && by.id ? by.id : b.mad;
   if (b.hp > 0) { W.nearTo(b.pos, { t: 'fx', k: 'spark', pos: r3(b.pos), id: b.id }, 120); return; }
-  W.robots.delete(b.id); W.nearTo(b.pos, { t: 'fx', k: 'boom', pos: r3(b.pos), r: BOTS[b.type].r }, 260); W.all({ t: 'rx', id: b.id });
+  W.robots.delete(b.id); W.nearTo(b.pos, { t: 'fx', k: 'boom', id: b.id, pos: r3(b.pos), r: BOTS[b.type].r }, 260); W.all({ t: 'rx', id: b.id });
   const loot = roll(BOTS[b.type].loot); if (loot.length) W.drop(b.pos, null, 0, loot.map(([i, n2]) => ({ i, n: n2 })), 600);
   if (b.site) W.deadSentries[b.site] = W.t + 2400;
   if (b.owner) { const inv = b.inv.filter(Boolean); if (inv.length) W.drop(b.pos, null, 0, inv, 1800); const p = W.players.get(b.owner); if (p) W.toast(p, `${b.name} was destroyed`, 'bad'); }
@@ -85,7 +85,7 @@ function hostile(W, b, dt, list) {
     else if (tg.bot) { bot = W.robots.get(tg.bot); if (!bot) b.target = null; else tpos = bot.pos; }
     else if (tg.pc) { const s = W.structs.get(tg.pc[0]), p = s && s.pieces.get(tg.pc[1]); if (!p) b.target = null; else { tpos = s.piecePos(p, new Vector3(), 0.3); b.tp = [s, p]; } }
   }
-  if (!tpos) { // head for the raid's garden, wherever it is now
+  if (!tpos) { b.wind = false; // head for the raid's garden, wherever it is now
     const s = b.raid != null && W.structs.get(b.raid); if (T.still) { return; }
     want.set(0, 0, 0); if (s && s.planet === b.planet) want.copy(s.pos).sub(b.pos); else want.copy(b.fwd).applyAxisAngle(W.planets[b.planet].upAt(b.pos, up), (Math.random() - 0.5) * 0.4);
     const bl = walk(W, b, want, T.sp * (s ? 1 : 0.35), dt, near); if (bl && b.cool <= 0) smash(W, b, T, bl.s, bl.p); return;
@@ -94,7 +94,7 @@ function hostile(W, b, dt, list) {
   want.copy(tpos).sub(b.pos); const wv = want.clone();
   let go = 1, blockSee = null;
   if (T.ranged) { if (dist < T.reach) { blockSee = sees(W, b, tpos, near, T.fly ? 0.2 : T.tall * 0.8, tg.pc ? 0.4 : 1); const mine = blockSee && blockSee.p && tg.pc && blockSee.p.id === tg.pc[1]; if (!blockSee || mine) { blockSee = null; go = dist < T.reach * 0.35 ? -0.6 : 0; } } }
-  else if (dist < hitR) go = 0;
+  else if (dist < hitR || b.wind) go = 0; // planted while winding up, so the blow can be dodged
   // Keep apart from each other
   for (const o of list) if (o !== b && o.planet === b.planet) { a.copy(b.pos).sub(o.pos); const d = a.length(); if (d < 1.6 && d > 0.01) wv.addScaledVector(a, (1.6 - d) * 2.5 * dist / d / 3); }
   if (T.still) { b.fwd.copy(want).addScaledVector(W.planets[b.planet].upAt(b.pos, up), -want.dot(up)).normalize(); }
@@ -108,7 +108,8 @@ function hostile(W, b, dt, list) {
     if (player && player.seat) hit = hit && Math.random() < 0.6;
     W.planets[b.planet].upAt(b.pos, up); a.copy(b.pos).addScaledVector(up, T.fly ? 0 : T.tall * 0.75).addScaledVector(b.fwd, T.r); b2.copy(tpos).addScaledVector(up, tg.pc ? 0.3 : 1); if (!hit) b2.add(c.randomDirection().multiplyScalar(1.4));
     W.nearTo(b.pos, { t: 'fx', k: 'zap', o: r3(a), e: r3(b2), id: b.id }, 200); if (hit) harm(W, b, T, player, bot);
-  } else if (dist < hitR) { b.cool = T.rate; b.act = 2; W.nearTo(b.pos, { t: 'fx', k: 'slam', pos: r3(b.pos), id: b.id }, 80); harm(W, b, T, player, bot); }
+  } else if (b.wind) { b.wind = false; b.cool = Math.max(0.2, T.rate - T.wind); b.act = 2; W.nearTo(b.pos, { t: 'fx', k: 'slam', pos: r3(b.pos), id: b.id }, 80); if (dist < hitR + 0.25) harm(W, b, T, player, bot); }
+  else if (dist < hitR) { b.wind = true; b.cool = T.wind; W.nearTo(b.pos, { t: 'fx', k: 'wind', id: b.id, d: T.wind + 0.12 }, 80); }
 }
 function harm(W, b, T, player, bot) {
   const k = W.settings.hard ? 1.35 : 1;

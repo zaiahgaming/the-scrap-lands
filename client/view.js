@@ -4,7 +4,8 @@ import { faceToDir, UP } from '../shared/planet.js';
 import { mulberry, hashInts, Noise, smooth, clamp } from '../shared/noise.js';
 import { pieceLocal } from '../shared/structure.js';
 import { PIECES, LINKS, CROPS } from '../shared/data.js';
-import { Geo, piece as pieceModel, natural, robot as robotModel, person, held, item as itemModel } from './models.js';
+import { Geo, piece as pieceModel, natural, held, offhand, sleeve, item as itemModel, MOVE, DOOR, mover } from './models.js';
+import { makeRig, animate, key } from './rigs.js';
 
 const v = new T.Vector3(), w = new T.Vector3(), u = new T.Vector3(), q = new T.Quaternion(), m4 = new T.Matrix4(), one = new T.Vector3(1, 1, 1);
 const N = 24;
@@ -40,7 +41,7 @@ export class View {
     this.structs = new Map(); this.bots = new Map(); this.people = new Map(); this.drops = new Map(); this.links = new Map(); this.geos = {}; this.pools = new Map(); this.grass = new Map(); this.bits = []; this.tracers = []; this.falling = [];
     this.floraAt = new T.Vector3(1e9, 0, 0); this.near = []; this.dirty = true; this.resize(); addEventListener('resize', () => this.resize());
     this.fxMesh = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ fog: true }), 300); this.fxMesh.frustumCulled = false; this.fxMesh.count = 0; this.fxMesh.setColorAt(0, new T.Color()); this.scene.add(this.fxMesh);
-    this.hand = new T.Group(); this.cam.add(this.hand); this.handMesh = new T.Mesh(new T.BufferGeometry(), this.mat); this.handMesh.frustumCulled = false; this.hand.add(this.handMesh); this.heldNow = undefined; this.swing = 9; this.kick = 0; this.sway = new T.Vector2();
+    this.hand = new T.Group(); this.cam.add(this.hand); this.handMesh = new T.Mesh(new T.BufferGeometry(), this.mat); this.handMesh.frustumCulled = false; this.hand.add(this.handMesh); this.offMesh = new T.Mesh(offhand(), this.mat); this.offMesh.frustumCulled = false; this.hand.add(this.offMesh); this.arms = [0, 1].map(() => { const m = new T.Mesh(sleeve(), this.mat); m.frustumCulled = false; this.cam.add(m); return m; }); this.trauma = 0; this.stop = 0; this.grab = 9; this.wreck = []; this.heldNow = undefined; this.swing = 9; this.kick = 0; this.sway = new T.Vector2();
     this.ghost = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ color: '#7fe08a', transparent: true, opacity: 0.42, depthWrite: false })); this.ghost.visible = false; this.scene.add(this.ghost);
   }
   setPlanets(planets) { this.planets = planets; this.trees = planets.map(p => { const t = { p, roots: [0, 1, 2, 3, 4, 5].map(f => ({ f, x: 0, y: 0, d: 0 })), group: new T.Group() }; this.scene.add(t.group); return t; }); this.makeSea(planets[0]); this.queue = []; }
@@ -155,14 +156,39 @@ export class View {
   struct(s) {
     let o = this.structs.get(s.id); if (!o) { o = { g: new T.Group(), rev: -1, wheels: [] }; this.scene.add(o.g); this.structs.set(s.id, o); }
     if (o.rev !== s.rev || o.vis !== s.vis) {
-      o.rev = s.rev; o.vis = s.vis; for (const c of [...o.g.children]) { o.g.remove(c); if (c.geometry && !c.userData.keep) c.geometry.dispose(); } o.wheels = []; o.lit = []; o.fire = []; const g = new Geo(), gl = new Geo(), L = {};
-      for (const p of s.pieces.values()) { pieceLocal(p, L); m4.compose(L.pos, q.setFromAxisAngle(UP, L.yaw), one); if (p.t === 'wheel') { const wg = new Geo(); pieceModel(wg, p); const m = this.solid(wg.done()); m.position.copy(L.pos); o.g.add(m); o.wheels.push([m, p]); continue; } g.m.copy(m4); pieceModel(g, p); if (p.t === 'window') { gl.m.copy(m4); gl.box(1.7, 1.3, 0.03, '#ffffff', 0, 1.55, 0); } if (p.st && (p.st.lit || (p.st.w && (p.t === 'campfire' || p.t === 'furnace')))) o.lit.push([L.pos.clone().add(v.set(0, p.t === 'lamp' ? 1.35 : 0.7, 0)), p.t === 'lamp' ? 26 : 16]); if (PIECES[p.t].slot === 'under') o.fire.push(L.pos.clone()); }
+      o.rev = s.rev; o.vis = s.vis; for (const c of [...o.g.children]) { o.g.remove(c); if (c.geometry && !c.userData.keep) c.geometry.dispose(); } o.wheels = []; o.movers = []; o.door ||= {}; o.aim ||= {}; o.lit = []; o.fire = []; const g = new Geo(), gl = new Geo(), L = {};
+      for (const p of s.pieces.values()) { pieceLocal(p, L); m4.compose(L.pos, q.setFromAxisAngle(UP, L.yaw), one); if (p.t === 'wheel') { const wg = new Geo(); pieceModel(wg, p); const m = this.solid(wg.done()); m.position.copy(L.pos); o.g.add(m); o.wheels.push([m, p]); continue; } g.m.copy(m4); pieceModel(g, p, true); if (MOVE[p.t]) { const mk = `mv:${p.t}:${p.m | 0}`, m = this.solid(this.geos[mk] ||= mover(p)); m.userData.keep = true; m.rotation.order = 'YXZ'; o.g.add(m); o.movers.push({ m, p, yaw: L.yaw, at: L.pos.clone().add(v.fromArray(MOVE[p.t].at).applyAxisAngle(UP, L.yaw)) }); } if (p.t === 'window') { gl.m.copy(m4); gl.box(1.7, 1.3, 0.03, '#ffffff', 0, 1.55, 0); } if (p.st && (p.st.lit || (p.st.w && (p.t === 'campfire' || p.t === 'furnace')))) o.lit.push([L.pos.clone().add(v.set(0, p.t === 'lamp' ? 1.35 : 0.7, 0)), p.t === 'lamp' ? 26 : 16]); if (PIECES[p.t].slot === 'under') o.fire.push(L.pos.clone()); }
       if (g.p.length) o.g.add(this.solid(g.done())); if (gl.p.length) { const m = new T.Mesh(gl.done(), this.glass); m.renderOrder = 3; o.g.add(m); }
       o.flames = o.fire.map(p => { const m = new T.Mesh(new T.ConeGeometry(0.42, 2.4, 10, 1, true).rotateX(Math.PI).translate(0, -1.2, 0), new T.MeshBasicMaterial({ color: '#ffb45e', transparent: true, opacity: 0.8, blending: T.AdditiveBlending, depthWrite: false })); m.position.copy(p).y -= 1; o.g.add(m); return m; });
     }
     o.g.position.copy(s.pos); o.g.quaternion.copy(s.quat); if (o.flames) for (const f of o.flames) { const b = s.burn || 0; f.visible = b > 0.02; f.scale.set(1, 0.4 + b * (1 + Math.random() * 0.3), 1); }
+    if (o.movers.length) this.moveParts(s, o);
     if (o.wheels.length) { const f = s.vel.dot(v.set(0, 0, -1).applyQuaternion(s.quat)); o.roll = (o.roll || 0) - f / 0.45 * this.dt; const ph = s.phys_; for (const [m, p] of o.wheels) { const wh = ph && ph.wheels.find(x => x.id === p.id); m.rotation.set(o.roll * (p.d > 0 ? 1 : -1), 0, 0); m.rotation.order = 'YXZ'; m.rotation.y = (p.d > 0 ? 0 : Math.PI) + (wh && wh.steer || 0); } }
   }
+  // Doors slide, blades spin, turrets turn to face what they shoot.
+  moveParts(s, o) {
+    const dt = this.dt || 0, t = time.value; for (const { m, p, yaw, at } of o.movers) {
+      const st = p.st || {}, on = st.w || st.lit; m.position.copy(at); m.rotation.y = yaw;
+      if (p.t === 'door') { const to = st.on ? 1 : 0; let k = o.door[p.id] ?? to; k = k < to ? Math.min(to, k + dt * 2.6) : Math.max(to, k - dt * 2.6); o.door[p.id] = k; m.position.add(v.set(smooth(0.12, 1, k) * DOOR[0], 0, smooth(0, 0.2, k) * DOOR[1]).applyAxisAngle(UP, yaw)); }
+      else if (p.t === 'windmill') m.rotation.z = s.planet === 0 ? t * (1.9 + Math.sin(t * 0.23 + p.id) * 0.5) : 0;
+      else if (p.t === 'propeller') { o.prop = (o.prop || 0) + dt * Math.min(34, s.vel.length() * 4) / Math.max(1, o.movers.length); m.rotation.z = o.prop; }
+      else if (p.t === 'drill') { m.rotation.y = yaw + (on ? t * 9 : 0); m.position.y -= on ? 0.12 + Math.sin(t * 2.2) * 0.12 : 0; }
+      else if (p.t === 'sprinkler') m.rotation.y = yaw + (on ? t * 5 : 0);
+      else if (p.t === 'crafter') { if (on) { m.position.add(v.set(Math.sin(t * 1.7) * 0.42, 0, 0).applyAxisAngle(UP, yaw)); m.position.y += Math.max(0, Math.sin(t * 6.8)) * 0.07; } }
+      else if (p.t === 'turret') { const q2 = o.aim[p.id] ||= { yaw: 0, pitch: 0, now: 0, np: 0, t: 9 }; q2.t += dt; const idle = q2.t > 3, ty = idle ? Math.sin(t * 0.6 + p.id) * 0.8 : q2.yaw, d = Math.atan2(Math.sin(ty - q2.now), Math.cos(ty - q2.now)), k = 1 - Math.exp(-dt * (idle ? 3 : 22)); q2.now += d * k; q2.np += ((idle ? 0 : q2.pitch) - q2.np) * k; m.rotation.y = yaw + q2.now; m.rotation.x = q2.np; m.position.add(v.set(0, 0, Math.exp(-q2.t * 14) * 0.12).applyAxisAngle(UP, yaw + q2.now)); }
+    }
+  }
+  aimTurret(s, p, from, to) { const o = this.structs.get(s.id); if (!o || !o.aim) return; const d = s.dirToLocal(v.fromArray(to).sub(w.fromArray(from)), new T.Vector3()), L = pieceLocal(p, {}), a = o.aim[p.id] ||= { now: 0, np: 0 }; a.yaw = Math.atan2(-d.x, -d.z) - L.yaw; a.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); a.t = 0; }
+  // A destroyed robot comes apart into its own pieces.
+  shatter(o, planet) {
+    if (!o || !o.rig || this.wreck.length > 70) return; o.updateMatrixWorld(true); const up = planet.upAt(o.position, new T.Vector3());
+    for (const p of Object.values(o.rig.p)) { const m = this.solid(p.geometry); p.matrixWorld.decompose(m.position, m.quaternion, m.scale); this.scene.add(m); this.wreck.push({ m, up, planet, t: 0, v: m.position.clone().sub(o.position).addScaledVector(up, -0.6).multiplyScalar(1.6).add(u.randomDirection().multiplyScalar(1.6)).addScaledVector(up, 2.4 + Math.random() * 2), ax: new T.Vector3().randomDirection(), w: 3 + Math.random() * 8 }); }
+  }
+  wrecks(dt) { const G = {}; this.wreck = this.wreck.filter(b => { b.t += dt; if (b.t > 7) { this.scene.remove(b.m); return false; } b.v.addScaledVector(b.up, -12 * dt); b.m.position.addScaledVector(b.v, dt); const c = b.planet.groundAt(b.m.position, G).clear - 0.1; if (b.t > 5.5) { b.m.position.addScaledVector(b.up, -dt * 0.35); return true; } if (c < 0) { b.m.position.addScaledVector(b.up, -c); const n = b.v.dot(b.up); if (n < 0) b.v.addScaledVector(b.up, -n * 1.35); b.v.multiplyScalar(0.62); b.w *= 0.5; } if (b.w > 0.05) b.m.quaternion.premultiply(q.setFromAxisAngle(b.ax, b.w * dt)); return true; }); }
+  // A blow that connects: the tool checks for an instant and the view jolts.
+  hit(k = 0.22) { this.stop = 0.055; this.jolt(k); }
+  jolt(k) { this.trauma = Math.min(1, this.trauma + k); }
+  shake(dt) { this.trauma = Math.max(0, this.trauma - dt * 1.9); const k = this.trauma * this.trauma * (this.C.prefs.shake === false ? 0 : 1), t = time.value * 31; if (k > 0.0005) this.cam.quaternion.multiply(q.setFromEuler(EU.set((Math.sin(t) + Math.sin(t * 2.3)) * 0.022 * k, (Math.sin(t * 1.3 + 2) + Math.sin(t * 2.9)) * 0.022 * k, Math.sin(t * 1.7 + 4) * 0.03 * k))); }
   solid(g) { const m = new T.Mesh(g, this.mat); m.castShadow = m.receiveShadow = true; return m; }
   link(l, C) {
     const a = C.structs.get(l.a[0]), b = C.structs.get(l.b[0]), pa = a && a.pieces.get(l.a[1]), pb = b && b.pieces.get(l.b[1]); let o = this.links.get(l.id); if (!pa || !pb) return; if (!o) { o = { key: '' }; this.links.set(l.id, o); }
@@ -191,14 +217,20 @@ export class View {
     let i = 0; this.bits = this.bits.filter(b => { b.t -= dt; if (b.up) b.v.addScaledVector(b.up, -9 * dt); b.p.addScaledVector(b.v, dt); return b.t > 0; }); for (const b of this.bits) { this.fxMesh.setMatrixAt(i, m4.compose(b.p, q.identity(), v.setScalar(b.s * Math.min(1, b.t * 4)))); this.fxMesh.setColorAt(i++, b.c); } this.fxMesh.count = i; this.fxMesh.instanceMatrix.needsUpdate = true; if (this.fxMesh.instanceColor) this.fxMesh.instanceColor.needsUpdate = true;
     this.tracers = this.tracers.filter(l => { l.t -= dt; l.material.opacity = l.t * 10; if (l.t <= 0) { this.scene.remove(l); l.geometry.dispose(); l.material.dispose(); } return l.t > 0; });
   }
-  // The hands: idle sway, walking bob, tool swing with wind-up and follow-through, recoil, raise.
+  // The hands: idle sway, walking bob, a swing per tool, recoil, reload, raise and lower.
   hands(item, dt, st) {
-    if (this.heldNow !== item) { this.heldNow = item; this.handMesh.geometry.dispose(); this.handMesh.geometry = held(item); this.raise = 0; } this.raise = Math.min(1, (this.raise ?? 1) + dt * 4.5); this.swing += dt; this.kick = Math.max(0, this.kick - dt * 6); this.eat = Math.max(0, (this.eat || 0) - dt * 1.6);
-    const gun = ['boltgun', 'rifle', 'scatter'].includes(item), b = st.walk, amp = st.speed * 0.0035; this.sway.lerp(st.look, Math.min(1, dt * 9)); const D = 0.42, s = this.swing / D; let pitch = 0, fwd = 0, side = 0;
-    if (s < 1) { const k = s < 0.28 ? -Math.sin(s / 0.28 * 1.57) * 0.55 : s < 0.5 ? -0.55 + smooth(0.28, 0.5, s) * 1.95 : 1.4 * (1 - smooth(0.5, 1, s)); pitch = -k; fwd = Math.max(0, k) * 0.1; side = -Math.max(0, k) * 0.07; }
-    const drop = (1 - smooth(0, 1, this.raise)) * 0.4 + (st.reload ? 0.14 : 0); this.hand.visible = !st.hide;
-    this.hand.position.set((gun ? 0.17 : 0.24) + side + Math.cos(b * 0.5) * amp * 2 - this.sway.x * 0.03, -0.25 - drop + Math.abs(Math.sin(b * 0.5)) * amp * 2 + Math.sin(time.value * 1.6) * 0.003 + this.sway.y * 0.03 + this.eat * 0.1, -0.42 - fwd + this.kick * 0.07 + this.eat * 0.12);
-    this.hand.rotation.set(pitch + (gun ? 0.02 : -0.12) + this.kick * 0.12 + (st.reload ? -0.5 : 0), (gun ? 0.03 : 0.22) - this.sway.x * 0.12, (gun ? 0 : 0.1) + side, 'YXZ'); this.handLamp.intensity = item === 'lamp_hand' ? 60 : 0;
+    if (this.heldNow !== item) { this.heldNow = item; this.handMesh.geometry.dispose(); this.handMesh.geometry = held(item); this.raise = 0; } this.raise = Math.min(1, this.raise + dt * 3.6); if (this.stop > 0) this.stop -= dt; else this.swing += dt; this.grab += dt; this.kick = Math.max(0, this.kick - dt * 6); this.eat = Math.max(0, (this.eat || 0) - dt * 1.6); this.run = (this.run || 0) + ((st.speed > 5.6 ? 1 : 0) - (this.run || 0)) * Math.min(1, dt * 7); this.fall = (this.fall || 0) + ((st.air ? 1 : 0) - (this.fall || 0)) * Math.min(1, dt * 6);
+    const gun = ['boltgun', 'rifle', 'scatter'].includes(item), b = st.walk * 0.5, amp = Math.min(st.speed, 7.5) * 0.0036; this.sway.lerp(st.look, Math.min(1, dt * 9)); const A = SWING[item] || (item ? SWING.hammer : SWING.fist), s = this.swing / A.t; let [rx, ry, rz, x, y, z] = [0, 0, 0, 0, 0, 0];
+    if (s < 1) { const g = i => key(s, A.k.map(f => [f[0], f[i]])); rx = g(1); ry = g(2); rz = g(3); x = g(4); y = g(5); z = g(6); if (item === 'cutter') { x += Math.sin(time.value * 90) * 0.004; y += Math.sin(time.value * 77) * 0.004; } }
+    if (this.grab < 0.42) { const g = Math.sin(this.grab / 0.42 * Math.PI); z -= g * 0.2; y -= g * 0.06; x -= g * 0.12; rx -= g * 0.5; }
+    if (this.eat > 0) { const c = Math.sin(Math.min(1, this.eat * 1.4) * Math.PI * 0.5); x -= c * 0.17; y += c * 0.13 + Math.sin(time.value * 22) * 0.008 * c; z += c * 0.12; rx += c * 0.5; }
+    const r = st.reload, up = 1 - (1 - this.raise) ** 3; let tilt = 0, ox = 0, oy = 0, oz = 0; if (r > 0) { tilt = key(r, [[0, 0], [0.14, 1], [0.8, 1], [1, 0]]); oy = key(r, [[0.1, 0], [0.3, -0.26], [0.45, -0.26], [0.62, -0.02], [0.68, 0.015], [0.74, 0]]); oz = key(r, [[0.1, 0], [0.22, 0.1], [0.62, 0.1], [0.8, 0]]); ox = key(r, [[0.1, 0], [0.3, -0.05], [0.62, 0]]); y -= key(r, [[0.58, 0], [0.66, -0.022], [0.76, 0]]); }
+    if (st.swim) { const q2 = time.value * 2.6; x += Math.sin(q2) * 0.09; z -= Math.max(0, Math.cos(q2)) * 0.12; y -= 0.05; rz += Math.sin(q2) * 0.25; }
+    this.hand.visible = !st.hide; const run = this.run;
+    this.hand.position.set((gun ? 0.17 : 0.24) + x + Math.cos(b) * amp * (2 + run * 2) - this.sway.x * 0.03 - run * (gun ? 0.05 : 0.02), -0.25 - (1 - up) * 0.42 + y + tilt * 0.03 - Math.abs(Math.sin(b)) * amp * 2.4 + Math.sin(time.value * 1.6) * 0.003 + this.sway.y * 0.03 + this.fall * 0.025 + (st.dip || 0) * 0.7 - run * 0.03, -0.42 + z + this.kick * 0.075);
+    this.hand.rotation.set(rx + (gun ? 0.02 : -0.12) + this.kick * 0.1 + tilt * 0.22 - (1 - up) * 0.7 - run * (gun ? 0.25 : 0.3) + (st.dip || 0) * 1.5, ry + (gun ? 0.03 : 0.22) - this.sway.x * 0.12 + run * (gun ? 0.55 : 0.1), rz + (gun ? 0 : 0.1) + tilt * -0.45 + Math.cos(b) * amp * 3, 'YXZ');
+    this.offMesh.visible = gun; if (gun) { this.offMesh.position.set(-0.03 + ox, 0.03 + oy, -0.3 + oz); this.offMesh.rotation.z = oy * 1.5; }
+    const reach = (m, at, x, y, z) => { m.position.copy(at); m.quaternion.setFromUnitVectors(ZED, v.set(x, y, z).sub(at).normalize()); }; this.arms[0].visible = this.hand.visible; this.arms[1].visible = this.hand.visible && gun; reach(this.arms[0], this.hand.position, 0.4, -0.62, 0.12); if (gun) reach(this.arms[1], w.copy(this.offMesh.position).applyQuaternion(this.hand.quaternion).add(this.hand.position), -0.3, -0.62, 0.1); this.handLamp.intensity = item === 'lamp_hand' ? 60 : 0;
   }
   showGhost(g) { if (!g) { this.ghost.visible = false; return; } const k = `${g.t}|${g.m}`; if (this.ghostKey !== k) { this.ghostKey = k; const b = new Geo(); pieceModel(b, { t: g.t, m: g.m, x: 0, y: 0, z: 0 }); this.ghost.geometry.dispose(); this.ghost.geometry = b.done(); } this.ghost.visible = true; this.ghost.position.copy(g.pos); this.ghost.quaternion.copy(g.quat); this.ghost.material.color.set(g.err ? '#ff6a55' : '#7fe08a'); }
 
@@ -209,16 +241,24 @@ export class View {
     this.skyMesh.visible = !under; this.r.setClearColor(f.color); this.seaU.fogc.value.copy(f.color); this.seaU.fogd.value = f.density; this.seaU.sky.value.copy(f.color).multiplyScalar(0.8);
     const lit = alt > 500 ? 1 : p.index === 0 && air > 0 ? smooth(-0.06, 0.16, day) : day > -0.05 ? 1 : 0; this.sun.intensity = Math.max(lit * 3.1, 0) + (1 - lit) * 0.0; this.sun.color.setRGB(1, 0.62 + 0.33 * smooth(0, 0.35, day), 0.35 + 0.52 * smooth(0, 0.4, day)); this.hemi.position.copy(up); this.hemi.intensity = 1.15 * (1 - dk) + 0.32 + dk * (0.85 * air + 0.12) + space * 0.12; this.hemi.color.setRGB(0.45, 0.58, 0.85).lerp(v2c.setRGB(0.74, 0.84, 0.95), dk);
     v.copy(cam); const snap = 2; v.set(Math.round(v.x / snap) * snap, Math.round(v.y / snap) * snap, Math.round(v.z / snap) * snap); this.sun.target.position.copy(v); this.sun.position.copy(v).addScaledVector(sun, 130); this.sun.visible = this.sun.intensity > 0.01;
-    this.terrain(cam); this.flora(cam, p); this.effects(dt); this.fallTrees(dt);
+    this.terrain(cam); this.flora(cam, p); this.effects(dt); this.fallTrees(dt); this.wrecks(dt);
     const lamps = []; for (const o of this.structs.values()) if (o.lit) for (const [lp, k] of o.lit) { v.copy(lp).applyQuaternion(o.g.quaternion).add(o.g.position); lamps.push([v.distanceToSquared(cam), v.clone(), k]); } lamps.sort((a, b) => a[0] - b[0]); this.lights.forEach((l, i) => { const x = lamps[i]; l.intensity = x && x[0] < 3600 ? x[2] * (0.93 + Math.sin(time.value * 11 + i) * 0.07) : 0; if (x) l.position.copy(x[1]); });
     this.r.render(this.scene, this.cam);
   }
 }
-const v2c = new T.Color(), CT = [0, 0, 0];
+// First-person swings. Each key: time 0-1, turn x y z, shift x y z. The blow lands near 0.4.
+const SWING = {
+  hammer: { t: 0.42, k: [[0, 0, 0, 0, 0, 0, 0], [0.25, 0.5, 0.05, -0.1, 0.02, 0.05, 0.05], [0.42, -1.15, 0.1, 0.12, -0.08, 0.0, -0.13], [0.55, -0.95, 0.08, 0.1, -0.07, 0.01, -0.1], [1, 0, 0, 0, 0, 0, 0]] },
+  hatchet: { t: 0.52, k: [[0, 0, 0, 0, 0, 0, 0], [0.24, 0.45, -0.45, -0.65, 0.12, 0.07, 0.06], [0.38, -0.95, 0.55, 0.75, -0.17, -0.01, -0.15], [0.52, -0.85, 0.5, 0.7, -0.16, -0.02, -0.12], [1, 0, 0, 0, 0, 0, 0]] },
+  pickaxe: { t: 0.58, k: [[0, 0, 0, 0, 0, 0, 0], [0.24, 0.85, 0, -0.12, -0.05, 0.13, 0.09], [0.36, -1.3, 0.05, 0.05, -0.14, -0.03, -0.17], [0.52, -1.2, 0.05, 0.05, -0.14, -0.05, -0.14], [1, 0, 0, 0, 0, 0, 0]] },
+  cutter: { t: 0.5, k: [[0, 0, 0, 0, 0, 0, 0], [0.3, -0.12, 0.12, 0.1, -0.12, 0.03, -0.2], [0.75, -0.16, 0.16, 0.12, -0.13, 0.0, -0.22], [1, 0, 0, 0, 0, 0, 0]] },
+  fist: { t: 0.36, k: [[0, 0, 0, 0, 0, 0, 0], [0.22, 0.15, -0.1, 0, 0.03, -0.01, 0.1], [0.45, -0.25, 0.3, 0.25, -0.16, 0.07, -0.28], [1, 0, 0, 0, 0, 0, 0]] },
+};
+const ZED = new T.Vector3(0, 0, 1), EU = new T.Euler(), v2c = new T.Color(), CT = [0, 0, 0];
 // Ground colour from climate, height and steepness (linear RGB).
 function tint(p, d, h, flat, cl, o) {
   const mix = (r, g, b, k) => { o[0] += (r - o[0]) * k; o[1] += (g - o[1]) * k; o[2] += (b - o[2]) * k; };
   if (p.index === 1) { const k = p.n2.at(d.x * p.R / 60, d.y * p.R / 60, d.z * p.R / 60); o[0] = 0.2; o[1] = 0.115; o[2] = 0.08; mix(0.27, 0.19, 0.14, smooth(-0.3, 0.4, k)); mix(0.1, 0.075, 0.07, smooth(0.93, 0.75, flat)); return; }
   p.climate(d, h, cl); const k = p.n2.at(d.x * p.R / 34, d.y * p.R / 34, d.z * p.R / 34); o[0] = 0.085; o[1] = 0.125; o[2] = 0.036; mix(0.15, 0.155, 0.05, smooth(-0.2, 0.5, k)); mix(0.055, 0.08, 0.028, cl.woods * 0.55); mix(0.27, 0.215, 0.11, cl.dry * 0.8); mix(0.13, 0.09, 0.055, smooth(0.93, 0.84, flat) * 0.85); mix(0.16, 0.15, 0.14, smooth(0.86, 0.72, flat)); mix(0.72, 0.76, 0.8, cl.cold * smooth(0.68, 0.84, flat)); mix(0.42, 0.34, 0.21, cl.beach * (1 - cl.cold * 0.7)); if (h < 0) mix(0.12, 0.13, 0.09, smooth(0, -9, h));
 }
-export { person, robotModel, itemModel, held, Geo, pieceModel, CROPS };
+export { makeRig, animate, itemModel, held, Geo, pieceModel, CROPS };

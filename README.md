@@ -37,7 +37,7 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 ## What is not done
 
 - **No public server list.** Friends need the host's address.
-- **It does not look realistic yet.** Plants have cut-out leaves, but robots, buildings and tools are still simple shapes made in code.
+- **It does not look realistic yet.** Plants have cut-out leaves and robots and players move on jointed bodies, but everything is still built from simple shapes made in code.
 - **Balance is a first guess.** A script has played the opening (gather, craft, chop) with real keys. Nobody has played through to the second planet from nothing.
 - **30 players** passed an automated load test on one machine (steady updates, about 50 KB/s each). It has not been tried with 30 people.
 - Robots steer around things simply and can get stuck.
@@ -51,6 +51,6 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 | `shared/` | The whole simulation. Runs in the browser for single-player and in Node for multiplayer |
 | `client/` | Drawing, input, panels, sound |
 | `server/` | Hosts a shared world |
-| `test/` | `npm test` for the rules; `test/opening.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load` |
+| `test/` | `npm test` for the rules; `test/opening.mjs`, `test/anim.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load` |
 
 Uses [three.js](https://threejs.org) (MIT, in `vendor/`) and [ws](https://github.com/websockets/ws).

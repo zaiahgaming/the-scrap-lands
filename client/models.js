@@ -37,7 +37,23 @@ const W1 = '#8a6440', W2 = '#6e4d30', ME = '#7d8286', RU = '#8d5a3c', DK = '#343
 const tierC = [[W1, W2], [ME, RU], [AL, '#8d979c']];
 const FRUIT = { berry: '#a32b44', potato: '#c9a56b', tomato: '#d2402b', corn: '#e6bf3f' };
 
-export function piece(g, p) {
+// Parts that move on their own. `at` is the pivot; view.js turns or slides them.
+export const MOVE = {
+  door: { at: [0, 0, 0], draw(g, [a, b]) { g.box(1.4, 2.2, 0.08, b, 0, 1.1, 0); g.box(1.1, 0.08, 0.11, a, 0, 0.5, 0); g.box(1.1, 0.08, 0.11, a, 0, 1.7, 0); g.box(0.07, 0.4, 0.16, OR, -0.55, 1.1, 0); } },
+  windmill: { at: [0, 4, 0.2], draw(g) { for (let i = 0; i < 3; i++) g.box(0.18, 1.4, 0.04, AL, Math.sin(i * 2.09) * 0.7, Math.cos(i * 2.09) * 0.7, 0.05, 0.25, 0, -i * 2.09); g.ball(0.13, OR, 0, 0, 0.08, 1, 1, 1, 2); } },
+  propeller: { at: [0, -0.5, 0.4], draw(g) { for (let i = 0; i < 3; i++) g.box(0.16, 0.75, 0.04, OR, Math.sin(i * 2.09) * 0.25, Math.cos(i * 2.09) * 0.25, 0, 0.3, 0, -i * 2.09); g.ball(0.1, DK, 0, 0, 0.03, 1, 1, 1, 2); } },
+  drill: { at: [0, 0, 0], draw(g) { g.cone(0.25, 1.4, AL, 0, 0.8, 0, 3.14); for (let i = 0; i < 5; i++) g.box(0.4 - i * 0.055, 0.05, 0.07, DK, 0, 1.35 - i * 0.24, 0, 0, i * 0.8, 0.25); } },
+  turret: { at: [0, 0.72, 0], draw(g) { g.box(0.45, 0.35, 0.6, OR, 0, 0.18, 0); for (const x of [-0.09, 0.09]) g.cyl(0.05, 0.05, 0.7, DK, x, 0.23, -0.55, 1.57); g.box(0.12, 0.06, 0.03, '#7de8ff', 0, 0.3, -0.31); } },
+  sprinkler: { at: [0, 0.8, 0], draw(g) { g.box(0.5, 0.05, 0.05, OR, 0, 0, 0); for (const x of [-0.25, 0.25]) g.cone(0.05, 0.1, '#33779c', x, 0.05, 0); } },
+  crafter: { at: [0.15, 1.36, 0], draw(g) { g.box(0.13, 0.13, 0.55, DK, 0, 0, -0.12); g.box(0.09, 0.4, 0.09, AL, 0, -0.24, 0.12); for (const x of [-0.05, 0.05]) g.box(0.03, 0.14, 0.06, DK, x, -0.48, 0.12); } },
+};
+export const DOOR = [1.05, 0.13];
+export function mover(p) { const g = new Geo(); MOVE[p.t].draw(g, tierC[p.m | 0]); return g.done(); }
+export function piece(g, p, split) {
+  fixed(g, p); const v = MOVE[p.t]; if (split || !v) return;
+  const m = g.m.clone(), o = p.t === 'door' && p.st && p.st.on ? DOOR : [0, 0]; g.m.multiply(new T.Matrix4().makeTranslation(v.at[0] + o[0], v.at[1], v.at[2] + o[1])); v.draw(g, tierC[p.m | 0]); g.m.copy(m);
+}
+function fixed(g, p) {
   const [a, b] = tierC[p.m | 0], st = p.st || {}, d = PIECES[p.t], wood = !(p.m | 0);
   const plate = (w, h, y, z = 0, t = 0.12) => {
     const n = wood ? 6 : 2; for (let i = 0; i < n; i++) g.box(w / n - 0.02, h, t, wood && i % 2 ? b : a, -w / 2 + (i + 0.5) * w / n, y, z);
@@ -54,7 +70,7 @@ export function piece(g, p) {
     case 'window': plate(S, 0.9, 0.45); plate(S, 0.55, H - 0.37); for (const x of [-1.05, 1.05]) g.box(0.4, 1.3, 0.12, a, x, 1.55, 0); g.box(0.05, 1.3, 0.06, b, 0, 1.55, 0); break;
     case 'door': {
       for (const x of [-0.96, 0.96]) g.box(0.58, H - 0.1, 0.14, a, x, H / 2 - 0.05, 0); g.box(1.4, 0.45, 0.14, b, 0, 2.42, 0);
-      const x = st.on ? 1.05 : 0, z = st.on ? 0.13 : 0; g.box(1.4, 2.2, 0.08, b, x, 1.1, z); g.box(1.1, 0.08, 0.11, a, x, 0.5, z); g.box(1.1, 0.08, 0.11, a, x, 1.7, z); g.box(0.07, 0.4, 0.16, OR, x - 0.55, 1.1, z); break;
+      break;
     }
     case 'roof': deck(a, b, 0.18); g.box(S, 0.12, 2.87, a, 0, 0.7, 0, Math.atan2(1.4, S)); g.box(S, 1.35, 0.08, a, 0, 0.68, -1.2); for (const x of [-1.2, 1.2]) for (let i = 0; i < 5; i++) g.box(0.08, 0.14 + i * 0.27, 0.5, b, x, 0.07 + i * 0.135, 1 - i * 0.5); break;
     case 'stairs': for (let i = 0; i < 9; i++) g.box(S * 0.88, 0.09, 0.34, i % 2 ? a : b, 0, (i + 0.8) * H / 9, 1.1 - i * S / 9); for (const x of [-1, 1]) g.box(0.1, 0.22, 3.6, b, x, H / 2 - 0.1, 0, Math.atan2(H, S)); break;
@@ -65,7 +81,7 @@ export function piece(g, p) {
     case 'nosecone': g.box(S, 0.3, S, AL, 0, 0, 0); g.add(new T.CylinderGeometry(0.35, 1.7, 1.4, 4, 1).toNonIndexed(), AL, 0, 0.85, 0, 0, 0.785); g.cone(0.36, 1, OR, 0, 2, 0); break;
     case 'wheel': g.cyl(0.45, 0.45, 0.3, '#22211f', 0, -0.12, 0, 0, 0, 1.571, 18); g.cyl(0.2, 0.2, 0.34, RU, 0, -0.12, 0, 0, 0, 1.571); for (let i = 0; i < 9; i++) g.box(0.32, 0.07, 0.1, '#191817', 0, -0.12 + Math.cos(i * 0.698) * 0.44, Math.sin(i * 0.698) * 0.44, i * 0.698); break;
     case 'gasengine': case 'ionengine': g.cyl(0.45, 0.45, 0.35, DK, 0, -0.12, 0); g.cyl(0.25, 0.6, 0.8, p.t === 'gasengine' ? '#5b4a40' : '#4d7f95', 0, -0.7, 0, 0, 0, 0, 18); g.tor(0.47, 0.05, OR, 0, -0.2, 0, 1.57); break;
-    case 'propeller': g.cyl(0.08, 0.08, 0.7, DK, 0, -0.5, 0.1, 1.57); for (let i = 0; i < 3; i++) g.box(0.16, 0.75, 0.04, OR, Math.sin(i * 2.09) * 0.25, -0.5 + Math.cos(i * 2.09) * 0.25, 0.4, 0.3, 0, -i * 2.09); break;
+    case 'propeller': g.cyl(0.08, 0.08, 0.7, DK, 0, -0.5, 0.1, 1.57); break;
     default: device(g, p, st, d);
   }
 }
@@ -81,20 +97,20 @@ function device(g, p, st, d) {
       g.box(w, 0.42, l, W2, 0, 0.21, 0); g.box(w - 0.12, 0.05, l - 0.12, st.wet ? '#2f2219' : '#51392a', 0, 0.42, 0);
       (st.g || []).forEach((q, i) => { if (!q) return; const [c, k] = q, x = -0.7 + i * 0.7, z = 0.25 + k * 0.2; for (let j = 0; j < 5; j++) g.box(0.07, z, 0.2, j % 2 ? '#4f8a3a' : '#3f7431', x + Math.cos(j * 1.3) * 0.08, 0.42 + z / 2, Math.sin(j * 1.3) * 0.08, 0.35 * Math.sin(j), j, 0); if (k >= 4) for (let j = 0; j < 4; j++) g.ball(0.08, FRUIT[c], x + Math.cos(j * 1.6) * 0.17, 0.75 + j * 0.1, Math.sin(j * 1.6) * 0.17); }); break;
     case 'solar': g.box(0.12, 0.9, 0.12, DK, 0, 0.45, 0); g.box(w, 0.07, l, '#1e3558', 0, 0.95, 0, 0.35); for (let i = 0; i < 4; i++) g.box(0.03, 0.08, l, AL, -0.75 + i * 0.5, 0.96, 0, 0.35); break;
-    case 'windmill': g.cyl(0.07, 0.13, 4, ME, 0, 2, 0); for (let i = 0; i < 3; i++) g.box(0.18, 1.4, 0.04, AL, Math.sin(i * 2.09) * 0.7, 4 + Math.cos(i * 2.09) * 0.7, 0.2, 0.25, 0, -i * 2.09); g.box(0.25, 0.25, 0.6, OR, 0, 4, -0.05); break;
+    case 'windmill': g.cyl(0.07, 0.13, 4, ME, 0, 2, 0); g.box(0.25, 0.25, 0.6, OR, 0, 4, -0.05); break;
     case 'lamp': g.cyl(0.04, 0.05, 1.2, DK, 0, 0.6, 0); g.cyl(0.16, 0.18, 0.05, DK, 0, 0.03, 0); g.ball(0.16, st.lit ? '#fff2b8' : '#7c7768', 0, 1.33, 0); break;
     case 'switch': case 'sensor': case 'logic': case 'controller': g.box(0.08, h * 0.7, 0.08, DK, 0, h * 0.35, 0); g.box(w, h * 0.4, l, p.t === 'controller' ? '#4a6675' : ME, 0, h * 0.8, 0); g.box(w * 0.5, 0.12, 0.05, st.on || st.w ? '#74e07b' : '#a33d2c', 0, h * 0.82, l / 2); break;
-    case 'turret': g.cyl(0.12, 0.42, 0.7, DK, 0, 0.35, 0, 0, 0, 0, 6); g.box(0.45, 0.35, 0.6, OR, 0, 0.9, 0); for (const x of [-0.09, 0.09]) g.cyl(0.05, 0.05, 0.7, DK, x, 0.95, -0.55, 1.57); break;
+    case 'turret': g.cyl(0.12, 0.42, 0.7, DK, 0, 0.35, 0, 0, 0, 0, 6); break;
     case 'fueltank': case 'airtank': g.cyl(w / 2, w / 2, h * 0.8, p.t === 'airtank' ? '#5f8f9f' : OR, 0, h / 2, 0, 0, 0, 0, 18); g.ball(w / 2, AL, 0, h * 0.9, 0, 1, 0.3, 1); for (const y of [0.3, 0.7]) g.tor(w / 2, 0.04, DK, 0, h * y, 0, 1.57); break;
-    case 'drill': for (let i = 0; i < 4; i++) g.box(0.1, 2.2, 0.1, OR, Math.cos(i * 1.57 + 0.78) * 0.6, 1.1, Math.sin(i * 1.57 + 0.78) * 0.6); g.box(0.8, 0.5, 0.8, DK, 0, 1.9, 0); g.cone(0.25, 1.4, AL, 0, 0.8, 0, 3.14); break;
+    case 'drill': for (let i = 0; i < 4; i++) g.box(0.1, 2.2, 0.1, OR, Math.cos(i * 1.57 + 0.78) * 0.6, 1.1, Math.sin(i * 1.57 + 0.78) * 0.6); g.box(0.8, 0.5, 0.8, DK, 0, 1.9, 0); break;
     case 'storage': g.box(w, h, l, W1, 0, h / 2, 0); for (const y of [0.15, h - 0.12]) g.box(w + 0.05, 0.1, l + 0.05, RU, 0, y, 0); break;
     case 'raincatcher': for (let i = 0; i < 4; i++) g.box(0.07, 1.3, 0.07, W2, Math.cos(i * 1.57 + 0.78) * 0.75, 0.65, Math.sin(i * 1.57 + 0.78) * 0.75); g.box(1.2, 0.04, 0.7, '#c9bd9c', 0, 1.15, -0.28, -0.35); g.box(1.2, 0.04, 0.7, '#c9bd9c', 0, 1.15, 0.28, 0.35 - 0.7 + 0.7); g.cyl(0.35, 0.3, 0.5, RU, 0, 0.25, 0); break;
     case 'generator': g.box(w, 0.12, l, DK, 0, 0.06, 0); g.cyl(0.33, 0.33, 0.72, '#8a3d2c', -0.25, 0.48, 0, 0, 0, 1.571, 16); for (let i = 0; i < 6; i++) g.box(0.03, 0.72, 0.72, DK, -0.55 + i * 0.12, 0.48, 0); g.box(0.42, 0.5, 0.6, ME, 0.42, 0.4, 0); g.box(0.24, 0.14, 0.04, lit ? '#8fe6a0' : DK, 0.42, 0.48, 0.31); g.cyl(0.05, 0.05, 0.5, DK, -0.5, 0.95, -0.2); g.cyl(0.07, 0.07, 0.06, RU, -0.5, 1.2, -0.2); break;
     case 'battery': g.box(w, h * 0.72, l, '#2f4a63', 0, h * 0.36, 0); g.box(w + 0.02, 0.06, l + 0.02, DK, 0, h * 0.72, 0); for (const x of [-0.24, 0.24]) g.cyl(0.07, 0.07, 0.16, x < 0 ? '#b5452f' : AL, x, h * 0.84, 0); g.box(0.1, 0.32, 0.03, '#e0b83c', 0, h * 0.4, l / 2, 0, 0, -0.4); for (let i = 0; i < 4; i++) g.box(0.05, 0.1, 0.03, lit ? '#74e07b' : DK, 0.18 + i * 0.07, 0.12, l / 2); break;
-    case 'crafter': g.box(w, 0.7, l, ME, 0, 0.35, 0); g.box(w + 0.05, 0.07, l + 0.05, OR, 0, 0.72, 0); for (const x of [-0.68, 0.68]) g.box(0.1, 0.75, 0.1, DK, x, 1.08, -0.4); g.box(w - 0.1, 0.12, 0.14, OR, 0, 1.4, -0.4); g.box(0.13, 0.13, 0.55, DK, 0.15, 1.36, -0.12); g.box(0.09, 0.4, 0.09, AL, 0.15, 1.12, 0.12); for (const x of [-0.05, 0.05]) g.box(0.03, 0.14, 0.06, DK, 0.15 + x, 0.88, 0.12); g.box(0.45, 0.22, 0.04, lit ? '#8fe6a0' : DK, -0.4, 0.45, l / 2); break;
+    case 'crafter': g.box(w, 0.7, l, ME, 0, 0.35, 0); g.box(w + 0.05, 0.07, l + 0.05, OR, 0, 0.72, 0); for (const x of [-0.68, 0.68]) g.box(0.1, 0.75, 0.1, DK, x, 1.08, -0.4); g.box(w - 0.1, 0.12, 0.14, OR, 0, 1.4, -0.4); g.box(0.45, 0.22, 0.04, lit ? '#8fe6a0' : DK, -0.4, 0.45, l / 2); break;
     case 'recycler': g.box(w, 0.75, l, '#4f6b48', 0, 0.38, 0); g.add(new T.CylinderGeometry(0.74, 0.42, 0.6, 4, 1), ME, 0, 1.12, 0, 0, 0.785); for (const x of [-0.18, 0.18]) { g.cyl(0.13, 0.13, 0.75, DK, x, 1.32, 0, 1.571); for (let i = 0; i < 6; i++) g.box(0.34, 0.05, 0.06, AL, x, 1.32, -0.32 + i * 0.13, 0, 0, i * 0.6); } g.box(0.6, 0.3, 0.12, DK, 0, 0.25, l / 2); g.box(0.2, 0.08, 0.03, lit ? '#8fe6a0' : '#a33d2c', 0.35, 0.62, l / 2); break;
     case 'pump': g.cyl(0.36, 0.4, 0.14, DK, 0, 0.07, 0); g.cyl(0.24, 0.24, 0.72, '#33779c', 0, 0.48, 0, 0, 0, 0, 16); g.ball(0.24, '#33779c', 0, 0.84, 0, 1, 0.6, 1, 2); g.cyl(0.09, 0.09, 0.75, ME, 0, 0.42, 0, 0, 0, 1.571); for (const x of [-0.36, 0.36]) g.cyl(0.13, 0.13, 0.06, RU, x, 0.42, 0, 0, 0, 1.571); g.tor(0.14, 0.025, OR, 0, 1.03, 0, 1.571); g.cyl(0.02, 0.02, 0.12, DK, 0, 0.98, 0); break;
-    case 'sprinkler': g.cyl(0.18, 0.2, 0.06, DK, 0, 0.03, 0); g.cyl(0.04, 0.04, 0.75, ME, 0, 0.4, 0); g.box(0.5, 0.05, 0.05, OR, 0, 0.8, 0); for (const x of [-0.25, 0.25]) g.cone(0.05, 0.1, '#33779c', x, 0.85, 0); break;
+    case 'sprinkler': g.cyl(0.18, 0.2, 0.06, DK, 0, 0.03, 0); g.cyl(0.04, 0.04, 0.75, ME, 0, 0.4, 0); break;
     case 'booster': g.box(w, 0.1, l, DK, 0, 0.05, 0); g.cyl(0.3, 0.3, 0.8, '#6d4b8a', 0, 0.42, 0, 0, 0, 1.571, 16); for (const x of [-0.42, 0, 0.42]) g.cyl(0.36, 0.36, 0.07, AL, x, 0.42, 0, 0, 0, 1.571, 16); g.ball(0.1, '#d67bff', 0, 0.78, 0); break;
     case 'techstation': g.box(w, 0.8, l * 0.8, ME, 0, 0.4, 0); g.box(w + 0.04, 0.06, l, DK, 0, 0.83, 0.05, 0.15); g.box(1.3, 0.7, 0.08, DK, 0, 1.3, -0.15, -0.1); g.box(1.18, 0.58, 0.03, '#2b7f94', 0, 1.3, -0.1, -0.1); for (let i = 0; i < 4; i++) g.box(0.3 + (i * 7 % 4) * 0.12, 0.05, 0.02, '#a5ecf5', -0.25, 1.48 - i * 0.12, -0.075, -0.1); for (let i = 0; i < 6; i++) g.box(0.12, 0.03, 0.12, AL, -0.45 + i * 0.18, 0.88, 0.12, 0.15); g.cyl(0.015, 0.015, 0.5, AL, 0.6, 1.8, -0.18); break;
     case 'oxygen': g.box(w, 0.5, l, '#5f8f9f', 0, 0.25, 0); for (const x of [-0.27, 0.27]) { g.cyl(0.22, 0.22, 0.95, '#d5e4e6', x, 0.97, 0, 0, 0, 0, 16); g.ball(0.22, '#d5e4e6', x, 1.44, 0, 1, 0.7, 1, 2); g.tor(0.225, 0.025, OR, x, 1.1, 0, 1.571); } g.cyl(0.05, 0.05, 0.55, DK, 0, 1.62, 0, 0, 0, 1.571); g.tor(0.17, 0.03, DK, 0, 0.27, l / 2); g.box(0.28, 0.05, 0.04, lit ? '#8fe6a0' : ME, 0, 0.27, l / 2); break;
@@ -149,29 +165,18 @@ function scrap(g, t) {
     default: for (let i = 0; i < 3; i++) g.box(0.12, 0.12, 2.3, RU, i * 0.4 - 0.4, 0.4 + (i % 2) * 0.35, 0, 0.18); for (let i = 0; i < 5; i++) g.box(0.9, 0.07, 0.07, DK, 0, 0.5, -0.9 + i * 0.45, 0, 0, i % 2 ? 0.4 : -0.4);
   }
 }
-export function robot(k) {
-  const g = new Geo(), eye = k === 'scrapbot' || k === 'trader' ? '#7de8ff' : '#ff3b22';
-  if (k === 'crawler') { g.box(0.8, 0.3, 1, RU, 0, 0.5, 0); g.box(0.6, 0.12, 0.7, ME, 0, 0.7, 0.05); g.box(0.4, 0.2, 0.3, DK, 0, 0.55, -0.6); for (const x of [-1, 1]) for (const z of [-0.4, 0, 0.4]) g.box(0.5, 0.07, 0.07, DK, x * 0.58, 0.32, z, 0, 0, x * -0.9); g.box(0.24, 0.07, 0.03, eye, 0, 0.57, -0.76); }
-  else if (k === 'drone') { g.ball(0.28, DK, 0, 0, 0, 1, 0.7, 1); for (const x of [-1, 1]) for (const z of [-1, 1]) g.cyl(0.22, 0.22, 0.03, ME, x * 0.4, 0.1, z * 0.4); g.box(0.16, 0.07, 0.03, eye, 0, 0, -0.28); }
-  else if (k === 'sentry') { for (let i = 0; i < 3; i++) g.box(0.1, 1.1, 0.1, DK, Math.sin(i * 2.09) * 0.3, 0.45, Math.cos(i * 2.09) * 0.3, Math.cos(i * 2.09) * -0.5, 0, Math.sin(i * 2.09) * 0.5); g.box(0.6, 0.45, 0.6, OR, 0, 1.2, 0); g.cyl(0.05, 0.05, 0.7, DK, 0, 1.2, -0.6, 1.57); g.box(0.2, 0.07, 0.03, eye, 0, 1.36, -0.31); }
-  else {
-    const s = k === 'brute' ? 1.45 : k === 'scrapbot' ? 0.72 : 1, c = { gunner: ME, brute: '#6b3f2d', scrapbot: OR, trader: '#4f7f73' }[k]; g.m.makeScale(s, s, s);
-    for (const x of [-0.2, 0.2]) { g.box(0.13, 0.75, 0.15, DK, x, 0.375, 0); g.box(0.18, 0.08, 0.3, ME, x, 0.04, -0.05); } g.box(0.7, 0.65, 0.45, c, 0, 1.07, 0); g.box(0.5, 0.35, 0.05, DK, 0, 1.1, -0.23); g.box(0.36, 0.28, 0.34, DK, 0, 1.55, 0); g.box(0.24, 0.07, 0.03, eye, 0, 1.57, -0.18); for (const x of [-0.45, 0.45]) g.box(0.13, 0.6, 0.15, DK, x, 1.05, -0.08, 0.4);
-    if (k === 'gunner') g.cyl(0.05, 0.05, 0.7, DK, 0.45, 0.95, -0.4, 1.57); if (k === 'trader') g.box(0.6, 0.7, 0.35, W1, 0, 1.15, 0.4); if (k === 'brute') g.box(0.95, 0.2, 0.6, RU, 0, 1.45, 0);
-  }
-  return g.done();
-}
-export function person(c) { const g = new Geo(); for (const x of [-0.12, 0.12]) g.box(0.17, 0.8, 0.2, '#3a3f45', x, 0.4, 0); g.box(0.48, 0.62, 0.28, c, 0, 1.12, 0); g.box(0.4, 0.5, 0.18, '#5d4634', 0, 1.14, 0.22); g.ball(0.17, '#b98a68', 0, 1.62, 0); for (const x of [-0.31, 0.31]) g.box(0.13, 0.58, 0.16, c, x, 1.12, -0.05, 0.3); return g.done(); }
-
 // First-person gloved hands and whatever they hold. The tool points up, its head faces away (-z).
+function glove(g, x, y, z) { g.ball(0.052, '#6d5236', x, y, z, 1, 0.85, 1.15, 3); for (let k = 0; k < 4; k++) g.ball(0.018, '#5f4730', x - 0.036 + k * 0.024, y + 0.018, z - 0.048, 0.8, 1.3, 1.2, 2); g.ball(0.02, '#5f4730', x - 0.05, y + 0.015, z - 0.01, 0.9, 1.1, 1.8, 2); }
+export function offhand() { const g = new Geo(); glove(g, 0, 0, 0); return g.done(); }
+// A forearm from the wrist back along +z. view.js keeps it pointing at an elbow out of sight.
+export function sleeve() { const g = new Geo(); g.cyl(0.036, 0.04, 0.07, '#6d5236', 0, 0, 0.05, 1.5708, 0, 0, 14); g.cyl(0.05, 0.052, 0.05, '#3c352c', 0, 0, 0.1, 1.5708, 0, 0, 16); g.cyl(0.046, 0.075, 0.75, '#59624a', 0, 0, 0.49, 1.5708, 0, 0, 16); return g.done(); }
 export function held(i) {
-  const g = new Geo();
-  const arm = (x, y, z, ry) => { g.cyl(0.043, 0.062, 0.44, '#59624a', x + Math.sin(ry) * 0.25, y - 0.06, z + 0.26, 1.42, ry, 0, 16); g.cyl(0.05, 0.05, 0.05, '#3c352c', x + Math.sin(ry) * 0.06, y - 0.025, z + 0.07, 1.42, ry, 0, 16); g.ball(0.052, '#6d5236', x, y, z, 1, 0.85, 1.15, 3); for (let k = 0; k < 4; k++) g.ball(0.018, '#5f4730', x - 0.036 + k * 0.024, y + 0.018, z - 0.048, 0.8, 1.3, 1.2, 2); g.ball(0.02, '#5f4730', x - 0.05, y + 0.015, z - 0.01, 0.9, 1.1, 1.8, 2); };
-  arm(0, 0, 0, 0.12); if (['boltgun', 'rifle', 'scatter'].includes(i)) arm(-0.03, 0.03, -0.3, -0.5);
+  const g = new Geo(); glove(g, 0, 0, 0);
   if (i && TOOLS.includes(i)) item(g, i); else if (i) { g.m.makeScale(0.15, 0.15, 0.15).setPosition(0, 0.05, -0.05); item(g, i); }
   return g.done();
 }
 const TOOLS = ['hammer', 'hatchet', 'pickaxe', 'cutter', 'linker', 'lamp_hand', 'boltgun', 'rifle', 'scatter'];
+export const isTool = i => TOOLS.includes(i);
 // One model per item, used in the hand, on the ground and for its picture.
 export function item(g, i) {
   const gun = ['boltgun', 'rifle', 'scatter'].includes(i);
