@@ -15,7 +15,9 @@ import { Sound } from './audio.js';
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), $ = id => document.getElementById(id);
 const v = V(), w = V(), a = V(), b = V(), q = new T.Quaternion(), m4 = new T.Matrix4();
 const SAVE = 'scraplands-save-1', PREFS = 'scraplands-prefs';
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
+// Storage can be missing or refuse, for example inside a locked-down frame.
+const stored = k => { try { return localStorage.getItem(k); } catch { return null; } }, keep = (k, t) => { try { localStorage.setItem(k, t); return true; } catch { return false; } };
+const load = (k, d) => { try { return JSON.parse(stored(k)) || d; } catch { return d; } };
 
 export const C = {
   planets: null, structs: new Map(), links: new Map(), gone: { has: id => goneSet.has(id) }, robots: new Map(), players: new Map(), drops: new Map(), me: { inv: [], hp: 100, food: 80, water: 80 }, id: 0, t: 0, raids: [], tech: { have: [], given: {} }, settings: {}, multi: false,
@@ -34,20 +36,20 @@ function send(m) { if (sendRaw) sendRaw(m); }
 function ask(m) { return new Promise(r => { const n = ++seq; pend.set(n, r); send({ ...m, n }); }).then(x => { if (x.err) { ui.toast(x.err, 'bad'); snd.play('no'); } return x; }); }
 
 // ---------- Starting ----------
-function applyPrefs() { view.cam.fov = C.prefs.fov; view.quality(C.prefs.quality); snd.volume(C.prefs.volume); localStorage.setItem(PREFS, JSON.stringify(C.prefs)); }
+function applyPrefs() { view.cam.fov = C.prefs.fov; view.quality(C.prefs.quality); snd.volume(C.prefs.volume); keep(PREFS, JSON.stringify(C.prefs)); }
 C.applyPrefs = applyPrefs;
 function startSolo(opts) {
   try { world = new World(opts); } catch (e) { $('err').textContent = `That save could not be opened: ${e.message}`; return; } world.onError = e => { console.error(e); lastErr = String(e.message); };
   const r = world.join(m => receive(JSON.parse(JSON.stringify(m))), { key: 'solo', name: 'You' }); sendRaw = m => world.handle(r.id, JSON.parse(JSON.stringify(m)));
 }
-function saveNow() { if (!world) return; try { localStorage.setItem(SAVE, JSON.stringify(world.save())); return true; } catch { ui.toast('This browser would not store the save', 'bad'); return false; } }
+let warned = false; function saveNow() { if (!world) return; if (keep(SAVE, JSON.stringify(world.save()))) return true; if (!warned) ui.toast('This browser will not store saves here. Closing the page loses this world', 'bad'); warned = true; return false; }
 function leave() { saveNow(); location.reload(); }
 function startNet() {
   $('err').textContent = 'Connecting…'; ws = new WebSocket(location.href.replace(/^http/, 'ws').replace(/[#?].*/, '')); ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', pw: $('pw').value, name: $('name').value })); sendRaw = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'refuse') { $('err').textContent = m.err; ws.onclose = null; ws.close(); return; } receive(m); }; ws.onclose = () => { if (playing) { alert('The connection to the host was lost.'); location.reload(); } else $('err').textContent = 'The host did not answer.'; };
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'refuse') { $('err').textContent = m.err; ws.onclose = null; ws.close(); return; } receive(m); }; ws.onclose = () => { if (playing) { playing = false; unlock(); ui.close(); $('hud').hidden = true; $('menu').hidden = false; $('err').textContent = 'The connection to the host was lost. Reload the page to join again.'; $('go').disabled = true; } else $('err').textContent = 'The host did not answer.'; };
 }
-$('new').onclick = () => { if (localStorage.getItem(SAVE) && !confirm('Start a new world? It replaces the one saved in this browser.')) return; startSolo({ settings: { seed: $('seed').value, size: $('size').value, hard: $('hard').checked } }); };
-$('cont').onclick = () => startSolo({ save: load(SAVE, null) }); $('cont').hidden = !localStorage.getItem(SAVE);
+$('new').onclick = () => { if (stored(SAVE) && !$('new').dataset.sure) { $('new').dataset.sure = 1; $('new').textContent = 'Click again to replace your saved world'; return; } startSolo({ settings: { seed: $('seed').value, size: $('size').value, hard: $('hard').checked } }); };
+$('cont').onclick = () => startSolo({ save: load(SAVE, null) }); $('cont').hidden = !stored(SAVE);
 $('go').onclick = () => { if ($('pw').value.length < 8) { $('err').textContent = 'Use at least 8 characters.'; return; } C.prefs.diag = $('diag').checked; startNet(); };
 fetch('info.json').then(r => r.ok ? r.json() : null).then(i => { if (i && i.multi) { $('solo').hidden = true; $('join').hidden = false; document.querySelector('#menu h1').textContent = i.name; } }).catch(() => {});
 
@@ -113,7 +115,7 @@ addEventListener('keydown', e => {
     case 'KeyE': use(); break; case 'KeyR': if (C.build) turn(1); else if (C.held() === 'linker') { const k = Object.keys(LINKS); C.linkKind = k[(k.indexOf(C.linkKind) + 1) % k.length]; C.linkFrom = null; } else reload(); break;
     case 'KeyX': if (aim && aim.piece && C.held() === 'hammer') { view.swing = 0; ask({ t: 'remove', s: aim.s.id, p: aim.piece.id }); } break; case 'KeyF': if (aim && aim.piece && C.held() === 'hammer') { view.swing = 0; ask({ t: 'repair', s: aim.s.id, p: aim.piece.id }); } break;
     case 'KeyV': if (P.seat) P.third = !P.third; break; case 'KeyG': if (P.drive && P.seat.s.kind === 'rocket') { const s = P.seat.s; s.auto = s.auto ? null : { to: 1 - s.planet }; ui.toast(s.auto ? `Autopilot to ${C.planets[s.auto.to].name}` : 'Autopilot off'); } break;
-    case 'KeyQ': if (C.me.inv[C.hot]) send({ t: 'drop', i: C.hot, k: e.ctrlKey ? 999 : 1 }); break; default: if (/^Digit[1-8]$/.test(e.code)) hot(+e.code[5] - 1);
+    case 'KeyQ': if (C.me.inv[C.hot]) send({ t: 'drop', i: C.hot, k: e.shiftKey ? 999 : 1 }); break; default: if (/^Digit[1-8]$/.test(e.code)) hot(+e.code[5] - 1);
   }
 }); addEventListener('keyup', e => keys.delete(e.code));
 function openBuild() { ui.build(t => { C.build = t; C.rot = 0; resume(); }); unlock(); }
@@ -203,7 +205,7 @@ function walk(dt) {
   const right = a.crossVectors(P.fwd, P.up), fz = (k('KeyW') ? 1 : 0) - (k('KeyS') ? 1 : 0), fx = (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0); wish.set(0, 0, 0).addScaledVector(P.fwd, fz).addScaledVector(right, fx); if (wish.lengthSq()) wish.normalize(); const run = k('ShiftLeft') || k('ShiftRight'); P.planet.groundAt(P.pos, G);
   P.swim = P.planet.sea && G.alt < -1.05 && !(P.on && roomDry()); const slow = C.me.down ? 0 : 1; const steps = Math.max(1, Math.min(5, Math.ceil(P.vel.length() * dt / 0.25))), h = dt / steps;
   for (let i = 0; i < steps; i++) {
-    if (P.swim) { const d = dirNow(b); wish.set(0, 0, 0).addScaledVector(d, fz).addScaledVector(right, fx); if (k('Space')) wish.addScaledVector(P.up, 1); if (k('KeyC') || k('ControlLeft')) wish.addScaledVector(P.up, -1); if (wish.lengthSq() > 1) wish.normalize(); P.vel.addScaledVector(v.copy(wish).multiplyScalar(run ? 5.4 : 3.6).sub(P.vel), Math.min(1, h * 3)); if (G.alt > -1.3 && P.vel.dot(P.up) > 0 && !k('Space')) P.vel.addScaledVector(P.up, -P.vel.dot(P.up)); if (!wish.lengthSq() && G.alt < -1.2) P.vel.addScaledVector(P.up, h * 0.7); P.ground = false; }
+    if (P.swim) { const d = dirNow(b); wish.set(0, 0, 0).addScaledVector(d, fz).addScaledVector(right, fx); if (k('Space')) wish.addScaledVector(P.up, 1); if (k('KeyC')) wish.addScaledVector(P.up, -1); if (wish.lengthSq() > 1) wish.normalize(); P.vel.addScaledVector(v.copy(wish).multiplyScalar(run ? 5.4 : 3.6).sub(P.vel), Math.min(1, h * 3)); if (G.alt > -1.3 && P.vel.dot(P.up) > 0 && !k('Space')) P.vel.addScaledVector(P.up, -P.vel.dot(P.up)); if (!wish.lengthSq() && G.alt < -1.2) P.vel.addScaledVector(P.up, h * 0.7); P.ground = false; }
     else {
       const sp = (run && fz > 0 ? 7.2 : 4.4) * slow, vu = P.vel.dot(P.up); v.copy(P.vel).addScaledVector(P.up, -vu); w.copy(wish).multiplyScalar(sp).sub(v); if (P.ground) P.vel.addScaledVector(w, Math.min(1, h * 11)); else if (wish.lengthSq()) P.vel.addScaledVector(w, Math.min(1, h * 1.6 * (v.dot(wish) > sp ? 0.1 : 1)));
       if (P.climb && fz) { P.vel.addScaledVector(P.up, (P.pitch < -0.5 ? -3 : 3.2) - P.vel.dot(P.up)); } else P.vel.addScaledVector(grav, h); if (P.ground && k('Space') && slow) { P.vel.addScaledVector(P.up, 4.9 - Math.min(0, P.vel.dot(P.up))); P.ground = false; P.jumped = 0.2; snd.play('step'); }
@@ -241,8 +243,8 @@ function vehicles(dt) {
 }
 const trees = s => view.near.filter(i => i.r && !goneSet.has(i.id));
 function drive(s, dt) {
-  const k = c => free() && keys.has(c) ? 1 : 0, hard = C.settings.hard, inp = { driven: true, f: k('KeyW') - k('KeyS'), s: k('KeyD') - k('KeyA'), brake: s.kind !== 'rocket' && !!k('Space'), up: k('Space') - (k('KeyC') || k('ControlLeft')), roll: k('ArrowRight') - k('ArrowLeft'), boost: !!k('ShiftLeft') };
-  if (s.kind === 'rocket') { if (hard) { P.thr = clamp(P.thr + (k('Space') - (k('KeyC') || k('ControlLeft'))) * dt * 0.7, 0, 1); inp.thr = P.thr; } if (s.auto) { inp.auto = s.auto; if (inp.f || inp.up || inp.s) { s.auto = null; inp.auto = null; ui.toast('Autopilot off'); } } } P.input = inp;
+  const k = c => free() && keys.has(c) ? 1 : 0, hard = C.settings.hard, inp = { driven: true, f: k('KeyW') - k('KeyS'), s: k('KeyD') - k('KeyA'), brake: s.kind !== 'rocket' && !!k('Space'), up: k('Space') - k('KeyC'), roll: k('ArrowRight') - k('ArrowLeft'), boost: !!k('ShiftLeft') };
+  if (s.kind === 'rocket') { if (hard) { P.thr = clamp(P.thr + (k('Space') - k('KeyC')) * dt * 0.7, 0, 1); inp.thr = P.thr; } if (s.auto) { inp.auto = s.auto; if (inp.f || inp.up || inp.s) { s.auto = null; inp.auto = null; ui.toast('Autopilot off'); } } } P.input = inp;
   stepVehicle(s, inp, { planets: C.planets, hard, structs: [...C.structs.values()].filter(o => o !== s && o.pos.distanceToSquared(s.pos) < (o.radius + s.radius + 8) ** 2), trees }, dt); if (s.auto && s.auto.done) { s.auto = null; ui.toast('Arrived. Hold C to land'); }
   if (s.hitSpeed > 4) snd.play('clang'); const hit = s.hitSpeed || 0; s.hitSpeed = 0; s.net.p.copy(s.pos); s.net.q.copy(s.quat); vehAcc += dt; if (vehAcc > 0.07 || hit > 9) { vehAcc = 0; send({ t: 'veh', p: r3(s.pos), q: s.quat.toArray(), v: r3(s.vel), w: r3(s.ang), b: s.burn || 0, l: s.landed ? 1 : 0, a: s.auto ? s.auto.to : null, hit }); }
 }
