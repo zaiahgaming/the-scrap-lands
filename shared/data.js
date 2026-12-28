@@ -30,7 +30,7 @@ export const ITEMS = {
   seed_berry: I('Berry Seeds', 'seed', { plant: 'berry' }), seed_potato: I('Potato Seeds', 'seed', { plant: 'potato' }),
   seed_tomato: I('Tomato Seeds', 'seed', { plant: 'tomato' }), seed_corn: I('Corn Seeds', 'seed', { plant: 'corn' }),
   // Tools. pow is how hard each hit lands on trees / rock and ore / wreckage.
-  hammer: I('Hammer', 'tool', { stack: 1, tool: { build: true, tree: 0.5, rock: 0.5, wreck: 0.5, dmg: 9, rate: 0.55 }, desc: 'Left-click to open the building menu.' }),
+  hammer: I('Hammer', 'tool', { stack: 1, tool: { build: true, tree: 0.5, rock: 0.5, wreck: 0.5, dmg: 9, rate: 0.55 }, desc: 'Right-click to open the building menu.' }),
   hatchet: I('Hatchet', 'tool', { stack: 1, tool: { tree: 1.5, rock: 0.3, wreck: 0.6, dmg: 16, rate: 0.6 }, desc: 'Fells trees.' }),
   pickaxe: I('Pickaxe', 'tool', { stack: 1, tool: { tree: 0.4, rock: 1.5, wreck: 1, dmg: 14, rate: 0.65 }, desc: 'Breaks rock and ore.' }),
   cutter: I('Salvage Cutter', 'tool', { stack: 1, tool: { tree: 3, rock: 3, wreck: 3.2, dmg: 24, rate: 0.5 }, desc: 'Powered saw. Good at everything, best on wreckage.' }),

@@ -55,3 +55,14 @@ button.main{background:#a8602a;border-color:#c97a3d}
 .blk .t button{float:right;padding:0 7px;margin-left:3px}
 .prog{min-height:60px;padding:6px;background:#1a1e20;border-radius:4px}
 @media (max-width:1020px){#bars{bottom:84px}}
+#hotname{position:absolute;bottom:80px;left:50%;transform:translateX(-50%);font-size:13px}
+.s img{position:absolute;inset:0;margin:auto;width:46px;height:46px;pointer-events:none}
+.s em{display:none}
+.inv .s{height:74px}
+.inv .s img{inset:2px 0 auto}
+.inv .s em{display:block;position:absolute;left:2px;right:2px;bottom:2px;font-style:normal;font-size:10.5px;line-height:1.05;text-align:center}
+.inv .s b{bottom:auto;top:2px}
+.s b{text-shadow:0 1px 2px #000}
+.list button:has(img){position:relative;padding-left:60px;min-height:58px}
+.list button img{position:absolute;left:6px;top:0;bottom:0;margin:auto;width:48px;height:48px}
+.list button:disabled img{filter:grayscale(1)}

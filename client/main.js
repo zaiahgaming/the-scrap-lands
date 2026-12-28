@@ -8,7 +8,7 @@ import { stepVehicle, phys, rocketPower } from '../shared/vehicle.js';
 import { PIECES, ITEMS, S, H, REACH, ROOTS, BOTS, TIERS, pieceCost, pieceMaxHp, linkOk, LINKS, VERSION } from '../shared/data.js';
 import { canPay } from '../shared/inv.js';
 import { clamp } from '../shared/noise.js';
-import { View, person, robotModel } from './view.js';
+import { View, person, robotModel, itemModel, Geo } from './view.js';
 import { UI } from './ui.js';
 import { Sound } from './audio.js';
 
@@ -27,6 +27,7 @@ const goneSet = new Set(), pend = new Map(); let sendRaw = null, seq = 0, world 
 const view = new View($('c'), C), ui = new UI(C, { send, ask, close: closePanel, resume, saveNow, leave }), snd = new Sound(C);
 window.__game = { C, view, ui, P: null, get world() { return world; }, send, ask };
 
+view.onThud = pos => snd.play('thud', pos.toArray());
 // The player's own body
 const P = window.__game.P = { pos: V(), vel: V(), fwd: V(1, 0, 0), up: V(0, 1, 0), pitch: 0, planet: null, ground: false, on: null, seat: null, drive: false, eye: 1.62, bob: 0, swim: false, climb: false, cool: 0, reload: 0, look: new T.Vector2(), thr: 0, third: false };
 const keys = new Set(); let mouse = false, aim = null, ghost = null, acc = 0, sendAcc = 0, vehAcc = 0, fps = 60, lastErr = '';
@@ -57,7 +58,7 @@ function begin(m) {
   C.id = m.you; C.multi = m.multi; C.settings = m.settings; C.t = m.tm; C.tech = m.tech; C.raids = m.raid || []; C.planets = makePlanets(m.settings.seed, m.settings.size); C.place = { planets: C.planets, structs: C.structs, gone: id => goneSet.has(id) };
   for (const id of m.gone) goneSet.add(id); for (const s of m.structs) C.structs.set(s.id, netStruct(s)); for (const l of m.links) C.links.set(l.id, l); for (const d of m.drops) C.drops.set(d.id, d); for (const p of m.players) C.players.set(p.id, { ...p }); view.setPlanets(C.planets);
   teleport(m.pos); P.fwd.fromArray(m.fwd); $('menu').hidden = true; $('hud').hidden = false; playing = true; applyPrefs(); lock(); last = performance.now();
-  if (m.fresh) { ui.toast('Press E on loose sticks, stones, plants and scrap to collect them'); setTimeout(() => ui.toast('Left-click with the hammer to open the building menu. Tab opens crafting'), 5000); } if (C.multi && C.prefs.diag) ui.toast('Frame rate, ping and errors are shared with this host. Turn it off in Esc settings');
+  if (m.fresh) { ui.toast('Press E on loose sticks, stones, plants and scrap to collect them'); setTimeout(() => ui.toast('Right-click with the hammer to open the building menu. Tab opens crafting'), 5000); } if (C.multi && C.prefs.diag) ui.toast('Frame rate, ping and errors are shared with this host. Turn it off in Esc settings');
 }
 function netStruct(d) { const s = new Structure(d); s.net = { p: s.pos.clone(), q: s.quat.clone() }; return s; }
 function teleport(pos) { P.pos.fromArray(pos); P.vel.set(0, 0, 0); P.planet = near(P.pos); P.planet.upAt(P.pos, P.up); P.on = null; }
@@ -83,7 +84,7 @@ const REC = {
   panel(m) { ui.machine(m.x); if (m.x) unlock(); }, air(m) { const s = C.structs.get(m.s); if (s) { s.airNow = m.air; s.leaks = m.leaks; s.roomN = m.rooms; } }, pong(m) { ping = performance.now() - m.c; },
   seat(m) { if (m.s == null) { leaveSeat(true); return; } const s = C.structs.get(m.s), p = s && s.pieces.get(m.p); if (!p) return; P.seat = { s, p }; P.drive = m.drive; P.on = null; P.thr = 0; C.build = null; P.fwd.set(0, 0, -1).applyAxisAngle(UP, p.r || 0); P.pitch = 0; P.third = m.drive && s.kind !== 'base' ? P.third : false; ui.close(); },
   fx(m) {
-    const up = P.up; if (m.k === 'chop') { view.burst(v.fromArray(m.pos).addScaledVector(up, 0.8), m.end ? 26 : 9, { tree: '#9a7447', rock: '#8d8980', ore: '#a9c9d4', wreck: '#ffb45e' }[m.m], 3, 0.09, up); snd.play(m.m === 'tree' ? 'chop' : 'clang', m.pos); }
+    const up = P.up; if (m.k === 'chop') { view.burst(v.fromArray(m.pos).addScaledVector(up, 0.8), m.end ? 26 : 9, { tree: '#9a7447', rock: '#8d8980', ore: '#a9c9d4', wreck: '#ffb45e' }[m.m], 3, 0.09, up); snd.play(m.m === 'tree' ? 'chop' : 'clang', m.pos); if (m.end && m.m === 'tree') { const pl = C.planets[+m.id[0]], it = pl.item(m.id); if (it) view.fell(it, pl, P.pos); } }
     else if (m.k === 'shot') { for (const e of m.e) { view.tracer(m.o, e, '#ffe2a0'); view.burst(e, 3, '#d8c7a0', 2, 0.04, up); } if (m.by !== C.id) snd.play('gun', m.o); else if (m.hit) snd.play('hit'); }
     else if (m.k === 'zap' || m.k === 'turret') { view.tracer(m.o, m.e, m.good || m.k === 'turret' ? '#8fe8ff' : '#ff6a4a'); view.burst(m.e, 4, '#ffb070', 2, 0.04, up); snd.play('zap', m.o); }
     else if (m.k === 'boom') { view.burst(m.pos, 40, '#ff9a3c', 6, 0.13, up); view.burst(m.pos, 16, '#4a4a4a', 4, 0.16, up); snd.play('boom', m.pos); } else if (m.k === 'break') { view.burst(m.pos, 22, '#8a6440', 4, 0.12, up); snd.play('chop', m.pos); } else if (m.k === 'spark') { view.burst(m.pos, 9, '#ffd27a', 4, 0.05, up); } else if (m.k === 'slam') snd.play('clang', m.pos);
@@ -96,11 +97,11 @@ function receive(m) { const f = REC[m.t]; if (f) f(m); }
 let locked = false; const free = () => playing && !ui.open && !C.me.down;
 function lock() { try { const r = $('c').requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch { /* drag to look instead */ } } function unlock() { if (document.pointerLockElement) document.exitPointerLock(); mouse = false; }
 function closePanel() { send({ t: 'close' }); ui.close(); lock(); } function resume() { ui.close(); lock(); }
-document.addEventListener('pointerlockchange', () => { const was = locked; locked = !!document.pointerLockElement; if (was && !locked && playing && !ui.open && document.hasFocus()) { if (C.build) C.build = null; ui.pause(); saveNow(); } });
+document.addEventListener('pointerlockchange', () => { const was = locked; locked = !!document.pointerLockElement; if (locked && ui.open) { unlock(); return; } if (was && !locked && playing && !ui.open && document.hasFocus()) { if (C.build) C.build = null; ui.pause(); saveNow(); } });
 addEventListener('mousemove', e => {
   if (!free() || (!locked && !(e.buttons & 1))) return; const k = 0.0021 * C.prefs.sens * (view.cam.fov / 75), dx = clamp(e.movementX, -300, 300), dy = clamp(e.movementY, -300, 300); P.fwd.applyAxisAngle(P.seat ? UP : P.up, -dx * k); P.pitch = clamp(P.pitch - dy * k * (C.prefs.invert ? -1 : 1), -1.53, 1.53); P.look.set(clamp(dx * 0.05, -1, 1), clamp(dy * 0.05, -1, 1));
 });
-$('c').addEventListener('mousedown', e => { if (!free()) return; snd.wake(); if (!locked) lock(); if (e.button === 2) { if (C.build) C.build = null; else if (C.linkFrom) C.linkFrom = null; else if (C.held() === 'hammer') openBuild(); return; } if (e.button === 0) { mouse = true; click(); } });
+$('c').addEventListener('mousedown', e => { if (!free()) return; snd.wake(); if (e.button === 2) { if (C.linkFrom) C.linkFrom = null; else if (C.held() === 'hammer' && !P.drive) { C.build = null; openBuild(); } return; } if (!locked) lock(); if (e.button === 0) { mouse = true; click(); } });
 addEventListener('mouseup', () => { mouse = false; }); addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (!free()) return; if (C.build && e.shiftKey) { turn(Math.sign(e.deltaY || e.deltaX)); return; } hot((C.hot + (e.deltaY > 0 ? 1 : 7)) % 8); }, { passive: true });
 addEventListener('blur', () => { keys.clear(); mouse = false; });
@@ -126,7 +127,7 @@ function dirNow(out = V()) { const f = P.seat ? v.copy(P.fwd).applyQuaternion(P.
 function click() {
   const it = C.held(), d = it && ITEMS[it];
   if (P.drive && !(d && d.gun)) return; if (C.build) { if (ghost && !ghost.err) { view.swing = 0; const g = ghost; ask({ t: 'build', t2: g.t, m: g.m, s: g.s, at: g.at, pos: g.pos.toArray(), quat: g.quat.toArray(), tree: g.tree }); } else { ui.toast(ghost ? ghost.err : 'Aim at a place to build', 'bad'); snd.play('no'); } return; }
-  if (it === 'hammer') { openBuild(); return; } if (it === 'linker') { linkClick(); return; } if (d && d.gun) return; if (d && !d.tool) { send({ t: 'use', i: C.hot }); return; } swing();
+  if (it === 'linker') { linkClick(); return; } if (d && d.gun) return; if (d && !d.tool) { send({ t: 'use', i: C.hot }); return; } swing();
 }
 function swing() {
   if (P.cool > 0) return; const it = C.held(), tool = it && ITEMS[it].tool || { rate: 0.5 }; P.cool = tool.rate; view.swing = 0; snd.play('whoosh'); const g = aim;
@@ -161,9 +162,9 @@ function findAim() {
 const NAMES = { stick: 'sticks', pebble: 'stones', fern: 'plant fiber', plate: 'metal plate', gear: 'gear', spring: 'spring', pipe: 'pipe', coil: 'copper coil', board: 'circuit board', tire: 'tire', canister: 'canister', bracket: 'bracket', antenna: 'antenna', berry: 'berries', potato: 'potatoes', tomato: 'tomatoes', corn: 'corn' };
 function prompt() {
   if (C.me.down) return C.me.down.why === 'air' ? `You ran out of oxygen and are unconscious.\n${C.multi ? 'A friend can bring you round with an Oxygen Can or food.' : ''} Press G to wake at your bed (${C.me.down.left})` : `You are down. ${C.multi ? 'A friend can revive you with food.\n' : ''}Press G to give up and wake at your bed (${C.me.down.left})`;
-  if (C.build) { const g = ghost, cost = pieceCost(C.build, C.tier), miss = Object.entries(cost).filter(([i, n]) => ui.count(i) < n).map(([i, n]) => `${n - ui.count(i)} more ${ITEMS[i].n.toLowerCase()}`); return `${g && !g.err ? 'Click to place' : g ? g.err : 'Aim at the ground or a building'}\n${PIECES[C.build].n}: ${ui.cost(cost)}${miss.length ? `\nMissing ${miss.join(', ')}` : ''}\nR turns, right-click stops`; }
+  if (C.build) { const g = ghost, cost = pieceCost(C.build, C.tier), miss = Object.entries(cost).filter(([i, n]) => ui.count(i) < n).map(([i, n]) => `${n - ui.count(i)} more ${ITEMS[i].n.toLowerCase()}`); return `${g && !g.err ? 'Click to place' : g ? g.err : 'Aim at the ground or a building'}\n${PIECES[C.build].n}: ${ui.cost(cost)}${miss.length ? `\nMissing ${miss.join(', ')}` : ''}\nR turns, right-click for the menu`; }
   if (P.seat) return ''; if (C.held() === 'linker') { const L = LINKS[C.linkKind]; return `${L.n} (${ui.cost(L.cost)}). R changes type\n${C.linkFrom ? 'Click the second machine' : aim && aim.piece ? `Click to start from ${PIECES[aim.piece.t].n}` : 'Click the first machine'}`; }
-  const g = aim; if (!g) return P.planet.sea && P.planet.groundAt(P.pos).alt < 1.6 ? 'E  Drink, or fill a bottle' : '';
+  const g = aim; if (!g) return P.planet.sea && P.planet.groundAt(P.pos).alt < 1.6 ? 'E  Drink, or fill a bottle' : C.held() === 'hammer' && !C.structs.size ? 'Right-click to build' : '';
   if (g.player) return g.player.dn ? `E  Revive ${g.player.name} with food` : g.player.name; if (g.robot) return g.robot.k === 'trader' ? 'E  Trade' : g.robot.k === 'scrapbot' ? `E  ${g.robot.n}` : `${BOTS[g.robot.k].n}  ${g.robot.hp}%`; if (g.drop) return `E  Pick up ${g.drop.i ? `${g.drop.n} ${ITEMS[g.drop.i].n}` : 'bundle'}`;
   if (g.item) { const i = g.item; if (i.kind === 'tree') return C.held() === 'hatchet' || C.held() === 'cutter' ? 'Click to chop' : 'Tree. A hatchet is best'; if (i.kind === 'rock' || i.kind === 'ore') return `${i.kind === 'ore' ? { titan: 'Titanium ore', crystal: 'Power crystal', ice: 'Ice' }[i.type] : 'Rock'}${C.held() === 'pickaxe' || C.held() === 'cutter' ? '. Click to break' : '. A pickaxe is best'}`; if (i.kind === 'wreck') return `Rocket wreckage${['pickaxe', 'cutter', 'hatchet'].includes(C.held()) ? '. Click to salvage' : '. A pickaxe can salvage it'}`; return `E  Take ${NAMES[i.type] || i.type}`; }
   const p = g.piece, D = PIECES[p.t]; let s = p.t === 'door' ? `E  ${p.st && p.st.on ? 'Close' : 'Open'}` : p.t === 'seat' ? `E  ${g.s.of('seat')[0] === p ? 'Drive' : 'Ride'}` : p.t === 'planter' ? (p.st && p.st.g && p.st.g.some(x => x && x[1] >= 4) ? 'E  Harvest' : 'E  Plant or water') : D.act || D.use ? `E  ${D.n}` : C.held() === 'hammer' ? D.n : ''; if (C.held() === 'hammer') s += `\nX  Take apart   F  ${p.hp < pieceMaxHp(p.t, p.m | 0) ? `Repair (${Math.round(p.hp / pieceMaxHp(p.t, p.m | 0) * 100)}%)` : D.units && (p.m | 0) < 2 ? `Upgrade to ${TIERS[(p.m | 0) + 1].n}` : 'Repair'}`; return s;
@@ -254,7 +255,7 @@ function others(dt) {
   const k = 1 - Math.exp(-dt * 10);
   for (const r of C.robots.values()) { r.pos.lerp(v.fromArray(r.p), k); r.dir.lerp(v.fromArray(r.f), k); const o = view.mob(view.bots, r.id, () => view.solid(view.geos[`b:${r.k}`] ||= robotModel(r.k))); const up = C.planets[r.pl].upAt(r.pos, w), f = v.copy(r.dir).addScaledVector(up, -r.dir.dot(up)).normalize(); a.crossVectors(f, up); o.quaternion.setFromRotationMatrix(m4.makeBasis(a, up, b.copy(f).negate())); r.jolt = Math.max(0, (r.jolt || 0) - dt * 4); o.position.copy(r.pos).addScaledVector(up, r.a === 1 && r.k !== 'drone' ? Math.abs(Math.sin(performance.now() * 0.011 + r.id)) * 0.06 : 0).addScaledVector(f, r.jolt * 0.2); if (r.a === 1) o.rotateZ(Math.sin(performance.now() * 0.011 + r.id) * 0.05); if (r.a === 3) o.rotateX(Math.sin(performance.now() * 0.015) * 0.2); }
   for (const p of C.players.values()) { if (p.id === C.id) continue; const s = p.on && C.structs.get(p.on) || p.seat && C.structs.get(p.seat[0]); p.at ||= V().fromArray(p.pos); if (p.seat && s && s.pieces.get(p.seat[1])) s.piecePos(s.pieces.get(p.seat[1]), p.at, -0.1); else if (p.on && s && p.lp) { p.la ||= V().fromArray(p.lp); p.la.lerp(v.fromArray(p.lp), k); s.toWorld(p.la, p.at); } else p.at.lerp(v.fromArray(p.pos), p.at.distanceTo(v) > 30 ? 1 : k); const o = view.mob(view.people, p.id, () => view.solid(person(p.color))), up = C.planets[p.pl | 0].upAt(p.at, w), f = v.fromArray(p.f).addScaledVector(up, -v.dot(up)); if (f.lengthSq() < 1e-4) f.set(up.y, up.z, up.x).cross(up); f.normalize(); a.crossVectors(f, up); o.quaternion.setFromRotationMatrix(m4.makeBasis(a, up, b.copy(f).negate())); if (p.dn) o.rotateX(-1.45); o.position.copy(p.at); }
-  for (const d of C.drops.values()) { const o = view.mob(view.drops, d.id, () => { const m = new T.Mesh(view.dropGeo ||= new T.BoxGeometry(0.34, 0.26, 0.34).translate(0, 0.13, 0), new T.MeshStandardMaterial({ color: d.i ? '#b98d55' : '#c9762f', roughness: 0.8 })); m.castShadow = true; return m; }); o.position.fromArray(d.pos); o.quaternion.setFromUnitVectors(UP, near(o.position).upAt(o.position, v)); }
+  for (const d of C.drops.values()) { const o = view.mob(view.drops, d.id, () => { const k = `i:${d.i || 'bundle'}`, tool = d.i && ITEMS[d.i].stack === 1 && (ITEMS[d.i].tool || ITEMS[d.i].gun); if (!view.geos[k]) { const g = new Geo(); itemModel(g, d.i || 'bundle'); view.geos[k] = g.done(); if (tool) view.geos[k].rotateZ(1.5).translate(0.15, 0.06, 0); else view.geos[k].scale(0.45, 0.45, 0.45); } return view.solid(view.geos[k]); }); o.position.fromArray(d.pos); o.quaternion.setFromUnitVectors(UP, near(o.position).upAt(o.position, v)); }
   view.sweep(view.bots); view.sweep(view.people); view.sweep(view.drops); for (const s of C.structs.values()) if (s.pos.distanceTo(P.pos) < 900 + s.radius || s === P.on) { view.struct(s); view.structs.get(s.id).g.visible = true; } else { const o = view.structs.get(s.id); if (o) o.g.visible = false; } for (const l of C.links.values()) view.link(l, C);
 }
 
@@ -265,7 +266,7 @@ function frame(now) {
   const stop = !C.multi && ui.paused; if (!stop) {
     if (world) { simAcc += dt; while (simAcc >= 0.05) { world.tick(0.05); simAcc -= 0.05; } } C.t += 0; P.cool -= dt; P.reload -= dt; vehicles(dt); if (!P.seat) walk(dt);
     sendAcc += dt; if (sendAcc > 0.08) { sendAcc = 0; const f = P.seat ? v.copy(P.fwd).applyQuaternion(P.seat.s.quat) : P.fwd; send({ t: 'move', pos: r3(P.pos), f: r3(f), pi: P.pitch, h: C.hot, on: P.on ? P.on.id : null }); }
-    aimAcc += dt; if (aimAcc > 0.05) { aimAcc = 0; findAim(); if (C.build && free()) findGhost(); else ghost = null; view.showGhost(ghost); } if (mouse && free() && !C.build) { const it = C.held(), d = it && ITEMS[it]; if (d && d.gun) shoot(); else if (!P.drive && (!d || (d.tool && !d.tool.build && !d.tool.link))) swing(); }
+    aimAcc += dt; if (aimAcc > 0.05) { aimAcc = 0; findAim(); if (C.build && free()) findGhost(); else ghost = null; view.showGhost(ghost); } if (mouse && free() && !C.build) { const it = C.held(), d = it && ITEMS[it]; if (d && d.gun) shoot(); else if (!P.drive && (!d || (d.tool && !d.tool.link))) swing(); }
   }
   others(dt); const e = eye(V()), d = dirNow(V()), up = P.up; if (P.third && P.seat) { const R = P.seat.s.radius * 1.6 + 5; e.addScaledVector(up, 1.5); let k = R; while (k > 2 && P.planet.groundAt(v.copy(e).addScaledVector(d, -k)).clear < 0.5) k -= 0.5; e.addScaledVector(d, -k); } if (P.ground) e.addScaledVector(up, Math.abs(Math.sin(P.bob * 0.5)) * Math.min(P.speed, 7) * 0.006); if (C.me.down) e.addScaledVector(up, -1.2);
   a.crossVectors(d, up).normalize(); b.crossVectors(a, d); view.cam.position.copy(e); view.cam.quaternion.setFromRotationMatrix(m4.makeBasis(a, b, v.copy(d).negate())); P.look.multiplyScalar(Math.exp(-dt * 8));

@@ -4,7 +4,7 @@ import { faceToDir, UP } from '../shared/planet.js';
 import { mulberry, hashInts, Noise, smooth, clamp } from '../shared/noise.js';
 import { pieceLocal } from '../shared/structure.js';
 import { PIECES, LINKS, CROPS } from '../shared/data.js';
-import { Geo, piece as pieceModel, natural, robot as robotModel, person, held } from './models.js';
+import { Geo, piece as pieceModel, natural, robot as robotModel, person, held, item as itemModel } from './models.js';
 
 const v = new T.Vector3(), w = new T.Vector3(), u = new T.Vector3(), q = new T.Quaternion(), m4 = new T.Matrix4(), one = new T.Vector3(1, 1, 1);
 const N = 24;
@@ -17,6 +17,17 @@ function noiseTex(size = 256) { // seamless grain: r fine, g medium, b coarse
   const t = new T.DataTexture(d, size, size); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 
+// Cut-out leaf shapes in four tiles: broad leaves, needles, a frond, and plain white for bark.
+function leafTex() {
+  const n = 256, cv = document.createElement('canvas'); cv.width = cv.height = n * 2; const x = cv.getContext('2d'), rnd = mulberry(5), tone = () => { const k = 165 + rnd() * 90 | 0; return `rgb(${k},${k},${k})`; };
+  const leaf = (px, py, a, l, w) => { x.save(); x.translate(px, py); x.rotate(a); x.fillStyle = tone(); x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(l * 0.45, -w, l, 0); x.quadraticCurveTo(l * 0.45, w, 0, 0); x.fill(); x.strokeStyle = 'rgba(95,95,95,.55)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(0, 0); x.lineTo(l * 0.9, 0); x.stroke(); x.restore(); };
+  x.lineCap = 'round'; for (let i = 0; i < 9; i++) { const a = i * 0.7 + rnd() * 0.3; x.strokeStyle = '#777'; x.lineWidth = 3; x.beginPath(); x.moveTo(128, 128); x.lineTo(128 + Math.cos(a) * 78, 128 + Math.sin(a) * 78); x.stroke(); for (let r = 22; r < 92; r += 17) for (const s of [-1, 1]) leaf(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, a + s * (0.5 + rnd() * 0.6), 30 + rnd() * 8, 13); }
+  x.strokeStyle = '#8a8a8a'; x.lineWidth = 5; x.beginPath(); x.moveTo(384, 0); x.lineTo(384, 248); x.stroke(); for (let y = 2; y < 248; y += 3) { const l = 118 * Math.min(1, 0.45 + y / 90) * Math.min(1, (262 - y) / 120); for (const s of [-1, 1]) { x.strokeStyle = tone(); x.lineWidth = 3.4; x.beginPath(); x.moveTo(384, y); x.lineTo(384 + s * l * (0.82 + rnd() * 0.18), Math.min(253, y + l * 0.42)); x.stroke(); } }
+  x.strokeStyle = '#a5a5a5'; x.lineWidth = 6; x.beginPath(); x.moveTo(128, 256); x.lineTo(128, 506); x.stroke(); for (let y = 268; y < 500; y += 9) { const l = 120 * Math.min(1, 0.35 + (y - 256) / 80) * Math.min(1, (530 - y) / 110); for (const s of [-1, 1]) leaf(128, y, Math.PI / 2 - s * 1.0, l, 7); }
+  x.fillStyle = '#fff'; x.fillRect(256, 256, 256, 256); const px = x.getImageData(0, 0, n * 2, n * 2).data; for (let i = 0; i < px.length; i += 4) if (px[i + 3] < 40) px[i] = px[i + 1] = px[i + 2] = 200;
+  const t = new T.DataTexture(new Uint8Array(px.buffer), n * 2, n * 2); t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
+
 export class View {
   constructor(canvas, C) {
     this.C = C; const r = this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -26,7 +37,7 @@ export class View {
     this.hemi = new T.HemisphereLight('#bcd2e6', '#6b5b48', 1); this.scene.add(this.sun, this.sun.target, this.hemi);
     this.lights = Array.from({ length: 4 }, () => { const l = new T.PointLight('#ffc988', 0, 17, 1.6); this.scene.add(l); return l; }); this.handLamp = new T.SpotLight('#fff0cc', 0, 45, 0.55, 0.5, 1.1); this.cam.add(this.handLamp, this.handLamp.target); this.handLamp.target.position.set(0, -0.1, -5);
     this.grain = noiseTex(); this.mats(); this.sky();
-    this.structs = new Map(); this.bots = new Map(); this.people = new Map(); this.drops = new Map(); this.links = new Map(); this.geos = {}; this.pools = new Map(); this.grass = new Map(); this.bits = []; this.tracers = [];
+    this.structs = new Map(); this.bots = new Map(); this.people = new Map(); this.drops = new Map(); this.links = new Map(); this.geos = {}; this.pools = new Map(); this.grass = new Map(); this.bits = []; this.tracers = []; this.falling = [];
     this.floraAt = new T.Vector3(1e9, 0, 0); this.near = []; this.dirty = true; this.resize(); addEventListener('resize', () => this.resize());
     this.fxMesh = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ fog: true }), 300); this.fxMesh.frustumCulled = false; this.fxMesh.count = 0; this.fxMesh.setColorAt(0, new T.Color()); this.scene.add(this.fxMesh);
     this.hand = new T.Group(); this.cam.add(this.hand); this.handMesh = new T.Mesh(new T.BufferGeometry(), this.mat); this.handMesh.frustumCulled = false; this.hand.add(this.handMesh); this.heldNow = undefined; this.swing = 9; this.kick = 0; this.sway = new T.Vector2();
@@ -39,6 +50,7 @@ export class View {
   // Adds triplanar grain and bump to a material, so flat colour reads as rough, worn surface.
   grit(mat, ground) {
     mat.onBeforeCompile = s => {
+      if (mat.userData.wind) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;');
       s.uniforms.grain = { value: this.grain }; s.uniforms.time = time;
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${ground ? 'attribute vec3 tp;' : ''} uniform float time; varying vec3 vT; varying vec3 vTn;`).replace('#include <begin_vertex>', `#include <begin_vertex>\n vT = ${ground ? 'tp' : 'position * 2.2'}; vTn = normal;
         ${mat.userData.wind ? 'float wv = max(0.0, position.y - 1.0); vec4 ip = instanceMatrix[3]; transformed.xz += vec2(sin(time * 1.3 + ip.x), cos(time * 1.1 + ip.z)) * wv * 0.012 + sin(time * 3.7 + position.zx * 2.0) * wv * 0.004;' : ''}`);
@@ -51,7 +63,7 @@ export class View {
   }
   mats() {
     this.mat = this.grit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.12 }));
-    this.leafMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: T.DoubleSide }); this.leafMat.userData.wind = true; this.grit(this.leafMat);
+    this.leafMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: T.DoubleSide, map: leafTex(), alphaTest: 0.36 }); this.leafMat.userData.wind = true; this.grit(this.leafMat);
     this.ground = this.grit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), true);
     this.glass = new T.MeshStandardMaterial({ color: '#a9d3df', transparent: true, opacity: 0.28, roughness: 0.08, metalness: 0.4, side: T.DoubleSide, depthWrite: false });
     this.grassMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, side: T.DoubleSide }); this.grassMat.onBeforeCompile = s => { s.uniforms.time = time; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float time;').replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.x += sin(time * 1.8 + instanceMatrix[3].x + instanceMatrix[3].z) * position.y * position.y * 0.35;').replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;'); };
@@ -129,7 +141,7 @@ export class View {
     if (!this.dirty && this.floraAt.distanceToSquared(pos) < 64) return; this.dirty = false; this.floraAt.copy(pos); this.near = []; const by = new Map();
     for (const p of this.pools.values()) p.count = 0; if (planet.groundAt(pos).clear > 260) return;
     planet.eachNear(pos, this.far, it => { if (this.C.gone.has(it.id)) return; const d = it.pos.distanceTo(pos), big = ['tree', 'wreck', 'rock', 'ore'].includes(it.kind); if (d > (big ? this.far : 65)) return; if (d < 22) this.near.push(it); const k = `${it.kind}:${it.type}`; let l = by.get(k); if (!l) by.set(k, l = []); l.push(it); });
-    for (const [k, l] of by) { const [kind, type] = k.split(':'); this.geos[k] ||= natural(kind, kind === 'rock' ? +type : type); const p = this.pool(k, this.geos[k], kind === 'tree' || kind === 'bush' ? this.leafMat : this.mat, l.length); l.forEach((it, i) => { it.q_ ||= planet.orient(it); p.setMatrixAt(i, m4.compose(it.pos, it.q_, v.setScalar(it.scale))); }); p.count = l.length; p.instanceMatrix.needsUpdate = true; }
+    for (const [k, l] of by) { const [kind, type] = k.split(':'); this.geos[k] ||= natural(kind, kind === 'rock' ? +type : type); const p = this.pool(k, this.geos[k], kind === 'tree' || kind === 'bush' || type === 'fern' ? this.leafMat : this.mat, l.length); l.forEach((it, i) => { it.q_ ||= planet.orient(it); p.setMatrixAt(i, m4.compose(it.pos, it.q_, v.setScalar(it.scale))); }); p.count = l.length; p.instanceMatrix.needsUpdate = true; }
     if (planet.index === 0 && this.q !== 'low') this.turf(pos, planet);
   }
   turf(pos, planet) {
@@ -164,6 +176,15 @@ export class View {
   sweep(map) { for (const [id, o] of map) if (o.seen !== time.value) { this.scene.remove(o); map.delete(id); } }
 
   // ---------- Effects ----------
+  // A felled tree tips over away from whoever cut it.
+  fell(it, planet, from) {
+    const geo = this.geos[`tree:${it.type}`]; if (!geo) return; const m = new T.InstancedMesh(geo, this.leafMat, 1); m.castShadow = true; m.frustumCulled = false; const up = planet.upAt(it.pos, new T.Vector3()), away = it.pos.clone().sub(from); away.addScaledVector(up, -away.dot(up)).normalize();
+    this.falling.push({ m, it, up, axis: new T.Vector3().crossVectors(up, away).normalize(), away, q0: planet.orient(it).clone(), a: 0.03, v: 0.12, t: 0 }); this.scene.add(m);
+  }
+  fallTrees(dt) {
+    this.falling = this.falling.filter(f => { f.t += dt; if (f.a < 1.5) { f.v += Math.sin(f.a) * 2.6 * dt; f.a += f.v * dt; if (f.a >= 1.5) { f.a = 1.5; f.t = 0; for (let i = 2; i < 7; i++) this.burst(w.copy(f.it.pos).addScaledVector(f.away, i * f.it.scale).addScaledVector(f.up, 0.4), 6, i > 3 ? '#5f7d3a' : '#a08a68', 2.4, 0.1, f.up); if (this.onThud) this.onThud(f.it.pos); } }
+      const sink = f.a >= 1.5 ? Math.max(0, f.t - 1.6) * 0.9 : 0; f.m.setMatrixAt(0, m4.compose(v.copy(f.it.pos).addScaledVector(f.up, -sink), q.setFromAxisAngle(f.axis, f.a).multiply(f.q0), w.setScalar(f.it.scale))); f.m.instanceMatrix.needsUpdate = true; if (sink > 1.8) { this.scene.remove(f.m); f.m.dispose(); return false; } return true; });
+  }
   burst(pos, n, color, speed = 3, size = 0.06, up = null) { for (let i = 0; i < n && this.bits.length < 300; i++) this.bits.push({ p: new T.Vector3().fromArray(pos.toArray ? pos.toArray() : pos), v: new T.Vector3().randomDirection().multiplyScalar(speed * (0.4 + Math.random())).addScaledVector(up || u.set(0, 0, 0), speed * 0.6), t: 0.4 + Math.random() * 0.5, s: size * (0.5 + Math.random()), c: new T.Color(color), up }); }
   tracer(a, b, color) { const g = new T.BufferGeometry().setFromPoints([new T.Vector3(0, 0, 0), new T.Vector3().fromArray(b).sub(v.fromArray(a))]); const l = new T.Line(g, new T.LineBasicMaterial({ color, transparent: true })); l.position.fromArray(a); l.t = 0.1; this.scene.add(l); this.tracers.push(l); }
   effects(dt) {
@@ -188,7 +209,7 @@ export class View {
     this.skyMesh.visible = !under; this.r.setClearColor(f.color); this.seaU.fogc.value.copy(f.color); this.seaU.fogd.value = f.density; this.seaU.sky.value.copy(f.color).multiplyScalar(0.8);
     const lit = alt > 500 ? 1 : p.index === 0 && air > 0 ? smooth(-0.06, 0.16, day) : day > -0.05 ? 1 : 0; this.sun.intensity = Math.max(lit * 3.1, 0) + (1 - lit) * 0.0; this.sun.color.setRGB(1, 0.62 + 0.33 * smooth(0, 0.35, day), 0.35 + 0.52 * smooth(0, 0.4, day)); this.hemi.position.copy(up); this.hemi.intensity = 1.15 * (1 - dk) + 0.32 + dk * (0.85 * air + 0.12) + space * 0.12; this.hemi.color.setRGB(0.45, 0.58, 0.85).lerp(v2c.setRGB(0.74, 0.84, 0.95), dk);
     v.copy(cam); const snap = 2; v.set(Math.round(v.x / snap) * snap, Math.round(v.y / snap) * snap, Math.round(v.z / snap) * snap); this.sun.target.position.copy(v); this.sun.position.copy(v).addScaledVector(sun, 130); this.sun.visible = this.sun.intensity > 0.01;
-    this.terrain(cam); this.flora(cam, p); this.effects(dt);
+    this.terrain(cam); this.flora(cam, p); this.effects(dt); this.fallTrees(dt);
     const lamps = []; for (const o of this.structs.values()) if (o.lit) for (const [lp, k] of o.lit) { v.copy(lp).applyQuaternion(o.g.quaternion).add(o.g.position); lamps.push([v.distanceToSquared(cam), v.clone(), k]); } lamps.sort((a, b) => a[0] - b[0]); this.lights.forEach((l, i) => { const x = lamps[i]; l.intensity = x && x[0] < 3600 ? x[2] * (0.93 + Math.sin(time.value * 11 + i) * 0.07) : 0; if (x) l.position.copy(x[1]); });
     this.r.render(this.scene, this.cam);
   }
@@ -200,4 +221,4 @@ function tint(p, d, h, flat, cl, o) {
   if (p.index === 1) { const k = p.n2.at(d.x * p.R / 60, d.y * p.R / 60, d.z * p.R / 60); o[0] = 0.2; o[1] = 0.115; o[2] = 0.08; mix(0.27, 0.19, 0.14, smooth(-0.3, 0.4, k)); mix(0.1, 0.075, 0.07, smooth(0.93, 0.75, flat)); return; }
   p.climate(d, h, cl); const k = p.n2.at(d.x * p.R / 34, d.y * p.R / 34, d.z * p.R / 34); o[0] = 0.085; o[1] = 0.125; o[2] = 0.036; mix(0.15, 0.155, 0.05, smooth(-0.2, 0.5, k)); mix(0.055, 0.08, 0.028, cl.woods * 0.55); mix(0.27, 0.215, 0.11, cl.dry * 0.8); mix(0.13, 0.09, 0.055, smooth(0.93, 0.84, flat) * 0.85); mix(0.16, 0.15, 0.14, smooth(0.86, 0.72, flat)); mix(0.72, 0.76, 0.8, cl.cold * smooth(0.68, 0.84, flat)); mix(0.42, 0.34, 0.21, cl.beach * (1 - cl.cold * 0.7)); if (h < 0) mix(0.12, 0.13, 0.09, smooth(0, -9, h));
 }
-export { person, robotModel, held, Geo, pieceModel, CROPS };
+export { person, robotModel, itemModel, held, Geo, pieceModel, CROPS };

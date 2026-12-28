@@ -27,7 +27,7 @@ Players can share frame rate, ping and error messages with the host. The join sc
 
 1. Press **E** on loose sticks, stones, ferns and scrap.
 2. **Tab**: craft a Hatchet and Pickaxe.
-3. Hold the hammer, **left-click** to open the building menu, pick Foundation, click to place it.
+3. Hold the hammer, **right-click** to open the building menu, pick Foundation, left-click to place it.
 4. Build a Campfire (cooks, boils water) and a Workbench.
 5. Build a Furnace to turn scrap into metal bars, then a Tech Station to unlock metal walls, power, engines, robots and rockets.
 6. Plant seeds in a Garden Planter when you can defend it. Robots come at night.
@@ -37,7 +37,7 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 ## What is not done
 
 - **No public server list.** Friends need the host's address.
-- **It does not look realistic.** Models are simple shapes made in code. Hands and hammer are animated but basic.
+- **It does not look realistic yet.** Plants have cut-out leaves, but robots, buildings and tools are still simple shapes made in code.
 - **Balance is a first guess.** A script has played the opening (gather, craft, chop) with real keys. Nobody has played through to the second planet from nothing.
 - **30 players** passed an automated load test on one machine (steady updates, about 50 KB/s each). It has not been tried with 30 people.
 - Robots steer around things simply and can get stuck.
