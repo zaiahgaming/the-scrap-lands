@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { S, H, PIECES } from '../shared/data.js';
 
-const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), col = new T.Color();
+const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), col = new T.Color();
 export class Geo {
   constructor() { this.p = []; this.n = []; this.c = []; this.m = new T.Matrix4(); }
   add(g, c, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {

@@ -248,7 +248,7 @@ export function strike(W, online) {
   W.nextStrike = W.t + 900 + Math.random() * 1500; const pool = [...W.structs.values()].filter(s => s.pieces.size >= 3 && W.planets[s.planet].groundAt(s.pos).clear < 8 && !(W.raids.get(s.id) || {}).on); if (!pool.length) return null;
   const s = pool[Math.floor(Math.random() * pool.length)], n = 2 + Math.floor(Math.random() * 2) + Math.floor(online / 4); const pl = W.planets[s.planet], from = landNear(W, pl, s.pos, 40 + s.radius, 12, 40);
   for (let i = 0; i < n; i++) { const at = from && landNear(W, pl, from, 1, 4, 6); spawnRobot(W, at ? (Math.random() < 0.7 ? 'crawler' : 'gunner') : 'drone', at || offshore(W, s), { raid: s.id, until: W.t + 420, planet: s.planet }); }
-  W.all({ t: 'toast', m: `Robots are striking ${s.by ? `${s.by}'s` : 'a'} ${s.kind === 'base' ? 'building' : s.kind}`, k: 'bad' }); return s;
+  W.all({ t: 'toast', m: `Robots are striking ${!W.multi ? 'your' : s.by ? `${s.by}'s` : 'a'} ${s.kind === 'base' ? 'building' : s.kind}`, k: 'bad' }); return s;
 }
 function visitors(W) {
   for (const b of [...W.robots.values()]) {

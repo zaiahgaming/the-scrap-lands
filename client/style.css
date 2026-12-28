@@ -34,7 +34,7 @@ button.main{background:#a8602a;border-color:#c97a3d}
 .s.on{border:2px solid #e9a14f}
 .s.sel{background:#6b4322}
 .s b{position:absolute;right:4px;bottom:2px;font-size:13px}
-#veh{position:absolute;right:18px;bottom:18px;text-align:right;white-space:pre-line}
+#veh{position:absolute;right:18px;bottom:88px;text-align:right;white-space:pre-line}
 #dbg{position:absolute;right:12px;top:10px;font:12px ui-monospace,monospace;text-align:right;white-space:pre-line}
 #hurt{position:absolute;inset:0;opacity:0;transition:opacity .5s;box-shadow:inset 0 0 120px 20px #a01c10}
 #panel{position:fixed;top:5%;left:50%;transform:translateX(-50%);width:min(980px,94vw);max-height:88%;overflow:auto;background:#1a1e20f5;padding:18px 22px;border-radius:6px}

@@ -1,0 +1,56 @@
+# The Scrap Lands (Beta 1, early demo)
+
+A first-person survival game in the browser. Scavenge a crashed rocket, build bases, grow food, survive robot raids, drive, sail, and fly to a second planet. No install, no build step.
+
+## Play alone
+
+Open the GitHub Pages address if Pages is switched on (Settings → Pages → Deploy from a branch → `main`, `/root`). On your own computer:
+
+    npx serve .        # or: python3 -m http.server
+
+You need a keyboard, a mouse and a desktop browser with WebGL. The world saves in that browser.
+
+## Play with friends
+
+Needs [Node.js](https://nodejs.org) 20 or newer on the computer that hosts:
+
+    npm install
+    npm start -- --name "Our world" --size medium
+
+It prints the address for this computer and for others on the same network. For the internet, forward the port or use a tunnel. `npm start -- --help` lists the options (`--pvp`, `--hard`, `--seed`, `--players` and more). Worlds are saved in `saves/`.
+
+Each player's password finds their saved progress. The host stores only a salted scrypt hash, but plain `http` does not encrypt what you type, so use a password you use nowhere else, or put the host behind HTTPS. Two people who pick the same password would share one character.
+
+Players can share frame rate, ping and error messages with the host. The join screen says so, and it can be turned off there or in Esc settings.
+
+## First ten minutes
+
+1. Press **E** on loose sticks, stones, ferns and scrap.
+2. **Tab**: craft a Hatchet and Pickaxe.
+3. Hold the hammer, **left-click** to open the building menu, pick Foundation, click to place it.
+4. Build a Campfire (cooks, boils water) and a Workbench.
+5. Build a Furnace to turn scrap into metal bars, then a Tech Station to unlock metal walls, power, engines, robots and rockets.
+6. Plant seeds in a Garden Planter when you can defend it. Robots come at night.
+
+A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat Hull, a Propeller and a Seat. A rocket is a Rocket Foundation closed in with metal or alloy, an engine, a Fuel Tank and a Seat.
+
+## What is not done
+
+- **No public server list.** Friends need the host's address.
+- **It does not look realistic.** Models are simple shapes made in code. Hands and hammer are animated but basic.
+- **Balance is a first guess.** Nobody has played from the first stick to the second planet by hand.
+- **30 players** passed an automated load test on one machine (steady updates, about 50 KB/s each). It has not been tried with 30 people.
+- Robots steer around things simply and can get stuck.
+- No touch or gamepad controls.
+- The fifteen beta milestones do not exist yet. This is the first.
+
+## Code
+
+| Folder | What it holds |
+| --- | --- |
+| `shared/` | The whole simulation. Runs in the browser for single-player and in Node for multiplayer |
+| `client/` | Drawing, input, panels, sound |
+| `server/` | Hosts a shared world |
+| `test/` | `npm test` for the rules; `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load` |
+
+Uses [three.js](https://threejs.org) (MIT, in `vendor/`) and [ws](https://github.com/websockets/ws).
