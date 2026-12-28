@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Scrap Lands</title>
+<link rel="stylesheet" href="client/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" hidden>
+  <div id="top"></div><div id="cross"></div><div id="prompt"></div><div id="toasts"></div><div id="chat"></div>
+  <div id="bars"></div><div id="hot"></div><div id="veh"></div><div id="dbg"></div><div id="hurt"></div>
+</div>
+<div id="panel" hidden></div>
+<main id="menu"><div>
+  <h1>The Scrap Lands</h1>
+  <p>A huge rocket broke up over this planet. Use the pieces to survive, build, drive and fly.</p>
+  <div id="solo">
+    <label>World seed <input id="seed" placeholder="random" maxlength="40"></label>
+    <label>Planet size <select id="size"><option>small</option><option selected>medium</option><option>large</option><option>huge</option></select></label>
+    <label class="r"><input type="checkbox" id="hard"> Hard: tougher robots and manual rocket flight</label>
+    <button id="cont" class="main" hidden>Continue saved world</button> <button id="new" class="main">New world</button>
+  </div>
+  <div id="join" hidden>
+    <label>Your name <input id="name" maxlength="18" placeholder="optional"></label>
+    <label>Personal password <input id="pw" type="password" autocomplete="current-password" minlength="8"></label>
+    <p class="k">At least 8 characters. This password is how the world finds your saved progress, so keep it private and don't reuse one from another site.</p>
+    <label class="r"><input type="checkbox" id="diag" checked> Share frame rate, ping and error messages with this host to help fix problems</label>
+    <button id="go" class="main">Join world</button>
+  </div>
+  <p id="err" class="bad"></p>
+  <p class="k"><b>WASD</b> move, <b>Shift</b> run, <b>Space</b> jump. <b>E</b> pick up or use. <b>Left-click</b> uses what you hold: the hammer opens the building menu. <b>R</b> turns a piece or reloads. <b>X</b> takes a piece apart, <b>F</b> repairs or upgrades it. <b>Tab</b> backpack and crafting. <b>1 to 8</b> or wheel picks a tool. <b>F3</b> details. <b>Esc</b> pause.</p>
+  <p class="k">Needs a keyboard and mouse. Early demo.</p>
+</div></main>
+<script type="module" src="client/main.js"></script>
+</body>
+</html>
