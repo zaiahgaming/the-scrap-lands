@@ -1,0 +1,15 @@
+{
+  "name": "the-scrap-lands",
+  "version": "0.1.0",
+  "description": "First-person survival on two round, generated planets. Scavenge, build, drive, fly.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/unit/*.test.js",
+    "test:browser": "node test/browser.mjs",
+    "test:load": "node test/load.mjs"
+  },
+  "dependencies": { "ws": "^8.18.0" }
+}
