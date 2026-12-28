@@ -33,6 +33,7 @@ export const ITEMS = {
   hammer: I('Hammer', 'tool', { stack: 1, tool: { build: true, tree: 0.5, rock: 0.5, wreck: 0.5, dmg: 9, rate: 0.55 }, desc: 'Right-click to open the building menu.' }),
   hatchet: I('Hatchet', 'tool', { stack: 1, tool: { tree: 1.5, rock: 0.3, wreck: 0.6, dmg: 16, rate: 0.6 }, desc: 'Fells trees.' }),
   pickaxe: I('Pickaxe', 'tool', { stack: 1, tool: { tree: 0.4, rock: 1.5, wreck: 1, dmg: 14, rate: 0.65 }, desc: 'Breaks rock and ore.' }),
+  shovel: I('Shovel', 'tool', { stack: 1, tool: { dig: true, tree: 0.3, rock: 0.3, wreck: 0.3, dmg: 15, rate: 0.75 }, desc: 'Digs sand on beaches and dry ground. Melt sand in a Furnace to make glass.' }),
   cutter: I('Salvage Cutter', 'tool', { stack: 1, tool: { tree: 3, rock: 3, wreck: 3.2, dmg: 24, rate: 0.5 }, desc: 'Powered saw. Good at everything, best on wreckage.' }),
   linker: I('Link Tool', 'tool', { stack: 1, tool: { link: true, tree: 0.2, rock: 0.2, wreck: 0.2, dmg: 5, rate: 0.6 }, desc: 'Click two machines to join them. R changes between wire, signal, pipe and conveyor.' }),
   lamp_hand: I('Hand Lamp', 'tool', { stack: 1, tool: { light: true, tree: 0.2, rock: 0.2, wreck: 0.2, dmg: 5, rate: 0.6 }, desc: 'Lights the way while you hold it.' }),
@@ -179,6 +180,8 @@ export const COOK = {
   fire: { potato: ['baked_potato', 9], corn: ['roast_corn', 9], dirty_water: ['clean_water', 8], wood: null },
   smelt: { scrap: ['metal', 5, 2], sand: ['glass', 5], titan: ['alloy', 7, 2], wood: ['coal', 6] },
 };
+// Shovel: [least, most] sand a dig, digs before a spot is used up, and seconds until it fills in again.
+export const DIG = { give: [2, 4], max: 6, back: 900, cell: 1.4 };
 export const FUEL = { coal: 60, wood: 22, biofuel: 90 };
 export const PRESS = { fiber: 1, berries: 1.2, potato: 2, corn: 2.4, tomato: 1.6, wood: 0.7 };
 
@@ -195,7 +198,9 @@ export const TECH = {
   electric: { n: 'Electric Flight', d: 'Electric Rocket Engines that recharge. Needs crystals from Cinder.', cost: { alloy: 30, crystal: 12, wire: 40 }, need: ['rocketry'], x: 4, y: 0 },
 };
 // Alloy on the first planet comes from panels, so a rocket is possible before titanium.
+// New recipes go at the end: saved Auto Crafters remember a recipe by its place in this list.
 RECIPES.push(R('alloy', 1, { panel: 2, metal: 2, coal: 1 }, { at: 'bench', tech: 'alloys' }));
+RECIPES.push(R('shovel', 1, { wood: 5, scrap: 3 }, { top: true }));
 delete TECH.alloys.cost.crystal;
 
 // Robots. sp metres per second, dmg per hit, rate seconds between hits, see = how far it notices.

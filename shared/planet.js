@@ -34,6 +34,7 @@ export const WRECK_TYPES = ['fin', 'nozzle', 'hull', 'tank', 'strut'];
 
 const _t = new Vector3(), _a = new Vector3(), _b = new Vector3(), _c = new Vector3();
 
+const _s = new Vector3(), _n = new Vector3();
 export class Planet {
   constructor(index, seed, radius, center) {
     this.index = index;
@@ -144,6 +145,12 @@ export class Planet {
     out.dry = smooth(0.1, 0.4, n.at(d.x * 2.7 + 2, d.y * 2.7, d.z * 2.7 + 8) - lat * 0.25);
     out.beach = 1 - smooth(1.2, 3.4, h);
     return out;
+  }
+
+  // Is the ground here loose sand? Beaches and dry land, but not under deep water, snow or on cliffs.
+  sandy(pos) {
+    if (!this.sea) return false; const d = _s.copy(pos).sub(this.center).normalize(), h = this.hDir(d); if (h < -1.2) return false;
+    const c = this.climate(d, h); return c.cold < 0.6 && Math.max(c.beach, c.dry) > 0.55 && this.normalAt(d, _n).dot(d) > 0.8;
   }
 
   // Local time of day 0..24 for a place, given the world clock.

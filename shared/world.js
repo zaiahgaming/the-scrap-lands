@@ -38,7 +38,7 @@ export class World {
     this.t = 0; const lt = this.planets[0].localTime(p0, 0); this.t0 = ((8 - lt + 24) % 24) / 24 * DAY;
     this.players = new Map(); this.links = new Map(); this.conns = new Map();
     this.structs = new Map(); this.robots = new Map(); this.drops = new Map();
-    this.goneMap = new Map(); this.dmg = new Map(); this.nextId = 1;
+    this.goneMap = new Map(); this.dmg = new Map(); this.dug = new Map(); this.nextId = 1;
     this.tech = { have: [], given: {} }; this.planted = false; this.raids = new Map(); this.nextStrike = 0; this.deadSentries = {};
     this.linkRev = 0; this.acc = 0; this.snapAcc = 0; this.slowAcc = 0; this.botAcc = 0; this.log = [];
     if (save) this.load(save); else { this.t = this.t0; }
@@ -355,6 +355,15 @@ const CMD = {
     if (D.LOOT[`${it.kind}:${it.type}`]) return W.pick(p, m.id);
     const power = tool[it.kind === 'ore' ? 'rock' : it.kind]; const loot = W.chop(it, power);
     if (!loot) return 'A treehouse stands here'; if (loot.length) W.award(p, loot);
+  },
+  // Shovel blow on open ground at m.at.
+  dig(W, p, m) {
+    const s = p.inv[p.hot = num(m.h, 0, 7, p.hot) | 0], tool = s && ITEMS[s.i].tool; if (!tool || !tool.dig || !vec(m.at)) return 'You need a shovel';
+    if (W.t < (p.swingAt || 0)) return 'Too soon'; const pl = W.planets[p.planet], at = new Vector3().fromArray(m.at); if (at.distanceTo(p.pos) > D.REACH + 1.5) return 'Too far away'; pl.pointOn(at.sub(pl.center).normalize(), 0, at);
+    p.swingAt = W.t + tool.rate * 0.8; W.nearTo(p.pos, { t: 'fx', k: 'swing', by: p.id }, 60, p.id); if (!pl.sandy(at)) return pl.sea ? 'No sand here. Try a beach or dry ground' : 'No sand on this planet';
+    const c = D.DIG.cell, k = `${p.planet}:${at.toArray().map(x => Math.floor(x / c)).join()}`; let h = W.dug.get(k); if (!h || h.t < W.t) { if (W.dug.size > 4000) for (const [q, o] of W.dug) if (o.t < W.t) W.dug.delete(q); W.dug.set(k, h = { n: 0, t: 0 }); }
+    if (h.n >= D.DIG.max) return 'This spot is dug out. Move a step'; h.n++; h.t = W.t + D.DIG.back; W.award(p, [['sand', D.DIG.give[0] + Math.floor(Math.random() * (D.DIG.give[1] - D.DIG.give[0] + 1))]]);
+    W.nearTo(at, { t: 'fx', k: 'dig', id: k, pos: r3(at), n: h.n, by: p.id }, 90);
   },
   fire(W, p, m) {
     const s = p.inv[p.hot = num(m.h, 0, 7, p.hot) | 0], g = s && ITEMS[s.i].gun; if (!g || !vec(m.o) || !vec(m.d)) return 'No weapon';

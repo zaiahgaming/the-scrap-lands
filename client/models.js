@@ -3,10 +3,23 @@ import * as T from 'three';
 import { S, H, PIECES } from '../shared/data.js';
 
 const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), col = new T.Color();
+// What a colour is made of, so the shader can draw wood grain, worn metal, chipped paint or stone blocks: 1 wood, 2 metal, 3 paint, 4 blocks, 5 clean alloy.
+const KIND = {}; for (const [k, l] of [[1, '#8a6440 #6e4d30 #c79a63 #7d5a3a #a07a50'], [2, '#7d8286 #8d5a3c #6b7074 #9ba1a5 #c5cbce #2d3134 #6b737a #4a5055 #e2e6e8'], [3, '#c9762f #34383b #5b7d94 #33779c #4f6b48 #8a3d2c #5f8f9f #2f4a63'], [4, '#77736c'], [5, '#b9c1c4 #8d979c']]) for (const c of l.split(' ')) KIND[c] = k;
+// A box with its edges taken off, so edges catch the light the way real ones do.
+function chamfer(w, h, d, b) {
+  const H = [w / 2, h / 2, d / 2], p = [], n = [], e = [], at = (s, k) => s.map((x, i) => x * (i === k ? H[i] : H[i] - b)), unit = (k, s) => [0, 1, 2].map(i => i === k ? s[k] : 0);
+  const tri = (A, B, C, na, nb, nc, w1) => { const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (f[0] * (na[0] + nb[0] + nc[0]) + f[1] * (na[1] + nb[1] + nc[1]) + f[2] * (na[2] + nb[2] + nc[2]) < 0) [B, C, nb, nc] = [C, B, nc, nb]; p.push(...A, ...B, ...C); n.push(...na, ...nb, ...nc); e.push(w1, w1, w1); };
+  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) { const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => { const x = [0, 0, 0]; x[k] = s; x[(k + 1) % 3] = a; x[(k + 2) % 3] = c; return x; }), P = q.map(x => at(x, k)), N = unit(k, q[0]); tri(P[0], P[1], P[2], N, N, N, 0); tri(P[0], P[2], P[3], N, N, N, 0); }
+  for (let k = 0; k < 3; k++) { const i = (k + 1) % 3, j = (k + 2) % 3; for (const a of [-1, 1]) for (const c of [-1, 1]) { const s0 = [0, 0, 0], s1 = [0, 0, 0]; s0[k] = -1; s1[k] = 1; s0[i] = s1[i] = a; s0[j] = s1[j] = c; const ni = unit(i, s0), nj = unit(j, s0); tri(at(s0, i), at(s1, i), at(s1, j), ni, ni, nj, 1); tri(at(s0, i), at(s1, j), at(s0, j), ni, nj, nj, 1); } }
+  for (const a of [-1, 1]) for (const c of [-1, 1]) for (const f of [-1, 1]) { const s = [a, c, f]; tri(at(s, 0), at(s, 1), at(s, 2), unit(0, s), unit(1, s), unit(2, s), 1); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(n, 3)); g.userData.edge = e; return g;
+}
 export class Geo {
-  constructor() { this.p = []; this.n = []; this.c = []; this.t = []; this.m = new T.Matrix4(); this.tile = null; this.ctr = null; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.t = []; this.s = []; this.sh = 1; this.m = new T.Matrix4(); this.tile = null; this.ctr = null; }
   add(g, c, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
-    if (g.index) g = g.toNonIndexed();
+    if (g.index) g = g.toNonIndexed(); const kind = KIND[c] || 0, L = g.attributes.position, solid = g.type !== 'IcosahedronGeometry' && !this.ctr && this.tile === null, edge = g.userData.edge;
+    // Where each point sits on its own part, longest side first, so wood grain runs along every plank.
+    { g.computeBoundingBox(); const b = g.boundingBox, d = [(b.max.x - b.min.x) * sx, (b.max.y - b.min.y) * sy, (b.max.z - b.min.z) * sz], k = kind === 1 ? d.indexOf(Math.max(...d)) : 1, S3 = [sx, sy, sz], i = (k + 1) % 3, j = (k + 2) % 3, o = Math.abs(Math.sin(x * 12.9 + y * 78.2 + z * 37.7 + this.p.length) * 437.5) % 7; for (let q = 0; q < L.count; q++) { const a = [L.getX(q), L.getY(q), L.getZ(q)]; this.s.push(kind, a[k] * S3[k] + o, a[i] * S3[i] + o * 1.7, a[j] * S3[j]); } }
     M.compose(new T.Vector3(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), new T.Vector3(sx, sy, sz)).premultiply(this.m);
     g.applyMatrix4(M);
     const P = g.attributes.position.array, N = g.attributes.normal.array, U = this.tile !== null && g.attributes.uv.array; col.set(c);
@@ -14,13 +27,22 @@ export class Geo {
     if (this.ctr) for (let i = 0; i < P.length; i += 3) { const a = P[i] - this.ctr[0], b = P[i + 1] - this.ctr[1], d = P[i + 2] - this.ctr[2], l = Math.hypot(a, b, d) || 1; N[i] = a / l; N[i + 1] = b / l; N[i + 2] = d / l; }
     for (let i = 0; i < P.length / 3; i++) if (U) this.t.push((this.tile % 2 + 0.01 + U[i * 2] * 0.98) / 2, ((this.tile >> 1) + 0.01 + U[i * 2 + 1] * 0.98) / 2); else this.t.push(0.75, 0.75);
     for (let i = 0; i < P.length; i += 9) {
-      const h = Math.sin(P[i] * 12.9 + P[i + 1] * 78.2 + P[i + 2] * 37.7) * 43758.5, k = 0.9 + (h - Math.floor(h)) * 0.12;
+      const h = solid ? 0 : Math.sin(P[i] * 12.9 + P[i + 1] * 78.2 + P[i + 2] * 37.7) * 43758.5, k = (solid ? 0.96 : 0.9 + (h - Math.floor(h)) * 0.12) * this.sh * (edge && edge[i / 3] ? kind === 2 || kind === 3 ? 1.3 : kind === 5 ? 1.15 : 1.12 : 1);
       for (let j = 0; j < 9; j++) { this.p.push(P[i + j]); this.n.push(N[i + j]); }
       for (let j = 0; j < 3; j++) this.c.push(col.r * k, col.g * k, col.b * k);
     }
     return this;
   }
-  box(w, h, d, c, x, y, z, rx, ry, rz) { return this.add(new T.BoxGeometry(w, h, d), c, x, y, z, rx, ry, rz); }
+  box(w, h, d, c, x, y, z, rx, ry, rz) { const m = Math.min(w, h, d); return this.add(m < 0.009 || this.lean ? new T.BoxGeometry(w, h, d) : chamfer(w, h, d, Math.min(m * 0.2, 0.022)), c, x, y, z, rx, ry, rz); }
+  raw(w, h, d, c, x, y, z, rx, ry, rz) { return this.add(new T.BoxGeometry(w, h, d), c, x, y, z, rx, ry, rz); }
+  // A flat outline cut from thick stock and rounded off. pts are [forward, up]; the sheet is w thick, sideways. taper: [from, to, thickness left at `to`].
+  side(pts, w, c, x = 0, y = 0, z = 0, b = 0.003, taper = null, rx = 0, ry = 0, rz = 0) {
+    const s = new T.Shape(pts.map(p => new T.Vector2(p[0], p[1]))), g = new T.ExtrudeGeometry(s, { depth: Math.max(0.0005, w - b * 2), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1, curveSegments: 1 }); g.translate(0, 0, -(w - b * 2) / 2);
+    if (taper) { const P = g.attributes.position, [f, t, k] = taper; for (let i = 0; i < P.count; i++) P.setZ(i, P.getZ(i) * (1 + (k - 1) * Math.max(0, Math.min(1, (P.getX(i) - f) / (t - f))))); g.computeVertexNormals(); }
+    g.rotateY(Math.PI / 2); return this.add(g, c, x, y, z, rx, ry, rz);
+  }
+  // A shape turned on a lathe. pts are [radius, height].
+  turn(pts, c, x, y, z, rx = 0, ry = 0, rz = 0, n = 14, sx = 1, sz = 1) { return this.add(new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), n), c, x, y, z, rx, ry, rz, sx, 1, sz); }
   cyl(a, b, h, c, x, y, z, rx, ry, rz, n = 12) { return this.add(new T.CylinderGeometry(a, b, h, n), c, x, y, z, rx, ry, rz); }
   ball(r, c, x, y, z, sx = 1, sy = 1, sz = 1, d = 1) { return this.add(new T.IcosahedronGeometry(r, d), c, x, y, z, 0, 0, 0, sx, sy, sz); }
   tor(r, t, c, x, y, z, rx, ry) { return this.add(new T.TorusGeometry(r, t, 7, 18), c, x, y, z, rx, ry); }
@@ -31,15 +53,21 @@ export class Geo {
     const g = new T.PlaneGeometry(1, 1, 2, seg), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const s = P.getX(i), t = P.getY(i) + 0.5; P.setXYZ(i, s * w, rise * t - droop * t * t - Math.abs(s) * w * 0.3, l * t); }
     g.computeVertexNormals(); this.tile = tile; this.add(g, c, x, y, z, 0, a); this.tile = null; return this;
   }
-  done() { const g = new T.BufferGeometry(); for (const [k, a] of [['position', this.p], ['normal', this.n], ['color', this.c]]) g.setAttribute(k, new T.Float32BufferAttribute(a, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(this.t, 2)); return g; }
+  done() { const g = new T.BufferGeometry(); for (const [k, a] of [['position', this.p], ['normal', this.n], ['color', this.c]]) g.setAttribute(k, new T.Float32BufferAttribute(a, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(this.t, 2)); g.setAttribute('sf', new T.Float32BufferAttribute(this.s, 4)); return g; }
 }
+// Nail and bolt heads: small, so they stay cheap.
+const nail = (g, x, y, z, r = 0.017) => g.lean || g.raw(r * 1.7, r * 1.7, 0.012, '#4a5055', x, y, z, 0, 0, 0.5 + x);
 const W1 = '#8a6440', W2 = '#6e4d30', ME = '#7d8286', RU = '#8d5a3c', DK = '#34383b', AL = '#b9c1c4', OR = '#c9762f';
-const tierC = [[W1, W2], [ME, RU], [AL, '#8d979c']];
+const ST = '#6b7074', tierC = [[W1, W2], [ME, RU], [AL, '#8d979c']];
 const FRUIT = { berry: '#a32b44', potato: '#c9a56b', tomato: '#d2402b', corn: '#e6bf3f' };
 
 // Parts that move on their own. `at` is the pivot; view.js turns or slides them.
 export const MOVE = {
-  door: { at: [0, 0, 0], draw(g, [a, b]) { g.box(1.4, 2.2, 0.08, b, 0, 1.1, 0); g.box(1.1, 0.08, 0.11, a, 0, 0.5, 0); g.box(1.1, 0.08, 0.11, a, 0, 1.7, 0); g.box(0.07, 0.4, 0.16, OR, -0.55, 1.1, 0); } },
+  door: { at: [0, 0, 0], draw(g, [a, b], m) {
+    if (!m) { for (let i = 0; i < 5; i++) { g.sh = 0.86 + (i * 7 % 5) * 0.06; g.box(0.276, 2.2, 0.06, a, -0.56 + i * 0.28, 1.1, 0); } g.sh = 1; for (const z of [-0.045, 0.045]) { for (const y of [0.3, 1.1, 1.92]) g.box(1.36, 0.14, 0.035, b, 0, y, z); g.box(0.12, 0.95, 0.03, b, 0, 0.7, z, 0, 0, -0.95); for (const y of [0.3, 1.92]) for (const x of [-0.5, 0, 0.5]) nail(g, x, y, z * 1.42); } }
+    else { g.box(1.4, 2.2, 0.06, a, 0, 1.1, 0); for (const z of [-0.035, 0.035]) { for (const [y, h] of [[0.6, 0.95], [1.65, 0.85]]) { g.box(1.16, h, 0.025, m > 1 ? a : b, 0, y, z); g.box(1.0, h - 0.18, 0.03, a, 0, y, z); } for (const x of [-0.64, 0.64]) for (let k = 0; k < 6; k++) nail(g, x, 0.14 + k * 0.385, z); } g.box(1.38, 0.09, 0.09, OR, 0, 0.06, 0); }
+    for (const z of [-1, 1]) { g.cyl(0.018, 0.018, 0.42, DK, -0.56, 1.1, z * 0.1, 0, 0, 0, 10); for (const y of [0.92, 1.28]) g.cyl(0.014, 0.014, 0.08, DK, -0.56, y, z * 0.07, 1.571, 0, 0, 8); }
+  } },
   windmill: { at: [0, 4, 0.2], draw(g) { for (let i = 0; i < 3; i++) g.box(0.18, 1.4, 0.04, AL, Math.sin(i * 2.09) * 0.7, Math.cos(i * 2.09) * 0.7, 0.05, 0.25, 0, -i * 2.09); g.ball(0.13, OR, 0, 0, 0.08, 1, 1, 1, 2); } },
   propeller: { at: [0, -0.5, 0.4], draw(g) { for (let i = 0; i < 3; i++) g.box(0.16, 0.75, 0.04, OR, Math.sin(i * 2.09) * 0.25, Math.cos(i * 2.09) * 0.25, 0, 0.3, 0, -i * 2.09); g.ball(0.1, DK, 0, 0, 0.03, 1, 1, 1, 2); } },
   drill: { at: [0, 0, 0], draw(g) { g.cone(0.25, 1.4, AL, 0, 0.8, 0, 3.14); for (let i = 0; i < 5; i++) g.box(0.4 - i * 0.055, 0.05, 0.07, DK, 0, 1.35 - i * 0.24, 0, 0, i * 0.8, 0.25); } },
@@ -48,33 +76,75 @@ export const MOVE = {
   crafter: { at: [0.15, 1.36, 0], draw(g) { g.box(0.13, 0.13, 0.55, DK, 0, 0, -0.12); g.box(0.09, 0.4, 0.09, AL, 0, -0.24, 0.12); for (const x of [-0.05, 0.05]) g.box(0.03, 0.14, 0.06, DK, x, -0.48, 0.12); } },
 };
 export const DOOR = [1.05, 0.13];
-export function mover(p) { const g = new Geo(); MOVE[p.t].draw(g, tierC[p.m | 0]); return g.done(); }
+// Buildings are redrawn on every change, so each kind of piece is modelled once and then only copied into place.
+const stock = new Map();
+export function stamp(p, lean) { // lean: plain boxes and no bolts, for weak graphics chips
+  const k = `${lean ? 1 : 0}|${p.t}|${p.m | 0}|${JSON.stringify(p.st || 0)}`; let s = stock.get(k); if (s) return s;
+  const g = new Geo(); g.lean = lean; piece(g, p, true); s = { n: g.p.length / 3, p: new Float32Array(g.p), nm: new Float32Array(g.n), c: new Float32Array(g.c), s: new Float32Array(g.s) }; if (stock.size > 600) stock.clear(); stock.set(k, s); return s;
+}
+export function merge(list) { // [[stamp, matrix], ...] into one mesh
+  let n = 0; for (const [s] of list) n += s.n; const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), F = new Float32Array(n * 4); let o = 0;
+  for (const [s, m] of list) {
+    const e = m.elements, a = s.p, b = s.nm, q = Math.abs(Math.sin(e[12] * 3.1 + e[13] * 7.7 + e[14] * 5.3) * 97) % 5; C.set(s.c, o * 3); F.set(s.s, o * 4);
+    for (let i = 0; i < s.n; i++) { const j = i * 3, k = (o + i) * 3, x = a[j], y = a[j + 1], z = a[j + 2], u = b[j], v = b[j + 1], w = b[j + 2]; P[k] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[k + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; P[k + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; N[k] = e[0] * u + e[4] * v + e[8] * w; N[k + 1] = e[1] * u + e[5] * v + e[9] * w; N[k + 2] = e[2] * u + e[6] * v + e[10] * w; F[(o + i) * 4 + 1] += q; F[(o + i) * 4 + 2] += q; }
+    o += s.n;
+  }
+  const g = new T.BufferGeometry(); for (const [k, x, z] of [['position', P, 3], ['normal', N, 3], ['color', C, 3], ['sf', F, 4]]) g.setAttribute(k, new T.BufferAttribute(x, z)); return g;
+}
+export function mover(p) { const g = new Geo(); MOVE[p.t].draw(g, tierC[p.m | 0], p.m | 0); return g.done(); }
 export function piece(g, p, split) {
   fixed(g, p); const v = MOVE[p.t]; if (split || !v) return;
-  const m = g.m.clone(), o = p.t === 'door' && p.st && p.st.on ? DOOR : [0, 0]; g.m.multiply(new T.Matrix4().makeTranslation(v.at[0] + o[0], v.at[1], v.at[2] + o[1])); v.draw(g, tierC[p.m | 0]); g.m.copy(m);
+  const m = g.m.clone(), o = p.t === 'door' && p.st && p.st.on ? DOOR : [0, 0]; g.m.multiply(new T.Matrix4().makeTranslation(v.at[0] + o[0], v.at[1], v.at[2] + o[1])); v.draw(g, tierC[p.m | 0], p.m | 0); g.m.copy(m);
 }
 function fixed(g, p) {
   const [a, b] = tierC[p.m | 0], st = p.st || {}, d = PIECES[p.t], wood = !(p.m | 0);
+  const alloy = (p.m | 0) === 2, jit = i => 0.84 + (i * 7 % 5) * 0.065;
+  // Wall panel. Wood: uneven planks on rails. Metal: ribbed sheet in a bolted frame. Alloy: smooth panels with seams.
   const plate = (w, h, y, z = 0, t = 0.12) => {
-    const n = wood ? 6 : 2; for (let i = 0; i < n; i++) g.box(w / n - 0.02, h, t, wood && i % 2 ? b : a, -w / 2 + (i + 0.5) * w / n, y, z);
-    g.box(w, 0.13, t + 0.07, b, 0, y - h / 2 + 0.07, z); g.box(w, 0.13, t + 0.07, b, 0, y + h / 2 - 0.07, z);
-    if (!wood) for (const x of [-1, 1]) for (const q of [-1, 1]) g.box(0.07, 0.07, t + 0.05, DK, x * (w / 2 - 0.12), y + q * (h / 2 - 0.25), z);
+    const top = y + h / 2, low = y - h / 2;
+    if (wood) {
+      const n = 7; for (let i = 0; i < n; i++) { g.sh = jit(i); g.box(w / n - 0.012, h - (i * 3 % 4) * 0.008, t * (i % 3 ? 0.62 : 0.7), i % 4 === 2 ? b : a, -w / 2 + (i + 0.5) * w / n, y, z); } g.sh = 1;
+      for (const q of h > 0.7 ? [low + 0.08, top - 0.08] : [y]) { g.box(w, 0.14, t + 0.05, b, 0, q, z); for (const s of [-1, 1]) for (let i = 0; i < n; i += 2) nail(g, -w / 2 + (i + 0.5) * w / n, q + (i % 4 ? 0.025 : -0.02), z + s * (t / 2 + 0.026)); }
+      if (h > 2) for (const s of [-1, 1]) { g.sh = 0.92; g.box(0.13, Math.hypot(w - 0.3, h - 0.3), 0.035, b, 0, y, z + s * (t / 2 - 0.005), 0, 0, s * Math.atan2(w - 0.3, h - 0.3)); g.sh = 1; }
+    } else if (!alloy) {
+      g.raw(w - 0.06, h - 0.06, t * 0.4, a, 0, y, z); const n = 10; for (let i = 0; i < n; i++) { g.sh = jit(i); g.box((w - 0.2) / n * 0.55, h - 0.16, t * 0.72, i === 6 || i === 7 ? b : a, -w / 2 + 0.1 + (i + 0.5) * (w - 0.2) / n, y, z); } g.sh = 1;
+      for (const q of [low + 0.06, top - 0.06]) g.box(w, 0.12, t + 0.05, ST, 0, q, z); for (const x of [-1, 1]) g.box(0.1, h, t + 0.05, ST, x * (w / 2 - 0.05), y, z);
+      for (const s of [-1, 1]) { for (const q of [low + 0.06, top - 0.06]) for (let i = 0; i < 5; i++) nail(g, -w / 2 + 0.05 + i * (w - 0.1) / 4, q, z + s * (t / 2 + 0.028), 0.024); if (h > 2) g.box(0.62, 0.5, 0.02, b, s * 0.45, y + s * 0.35, z + s * (t / 2 - 0.004), 0, 0, 0.06); }
+    } else {
+      g.raw(w - 0.04, h - 0.04, t * 0.6, ST, 0, y, z); const rows = h > 2 ? [[low + h * 0.21, h * 0.4], [low + h * 0.7, h * 0.56]] : [[y, h - 0.03]]; for (const [q, k] of rows) for (const x of [-1, 1]) g.box(w / 2 - 0.02, k - 0.02, t, a, x * w / 4, q, z);
+      for (const s of [-1, 1]) for (const [q, k] of rows) for (const x of [-1, 1]) { if (h > 2) g.box(w / 2 - 0.34, k - 0.32, 0.02, b, x * w / 4, q, z + s * (t / 2 + 0.004)); for (const c of [-1, 1]) nail(g, x * (w / 2 - 0.07), q + c * (k / 2 - 0.08), z + s * (t / 2 + 0.002), 0.02); }
+    }
   };
-  const deck = (c1, c2, th) => { for (let i = 0; i < 5; i++) g.box(S - 0.01, th, S / 5 - 0.02, i % 2 ? c1 : c2, 0, -th / 2, -S / 2 + (i + 0.5) * S / 5); g.box(S * 0.98, th * 0.8, S * 0.98, c2, 0, -th / 2 - 0.02, 0); };
+  // Floor: boards, ribbed plate or smooth panels, with a rim. Its top is y = 0.
+  const deck = (c1, c2, th) => {
+    const m = c1 === W1 || c1 === W2, n = m ? 6 : 2; g.raw(S - 0.1, th * 0.7, S - 0.1, c2, 0, -th / 2 - 0.02, 0);
+    if (m) for (let i = 0; i < n; i++) { g.sh = jit(i + 2); const z = -S / 2 + (i + 0.5) * S / n; g.box(S - 0.012 - (i * 3 % 4) * 0.008, 0.07, S / n - 0.012, i % 4 === 1 ? c2 : c1, 0, -0.035, z); g.sh = 1; for (const x of [-1, 1]) for (const k of [-0.1, 0.1]) g.lean || g.raw(0.026, 0.01, 0.026, '#4a5055', x * (S / 2 - 0.13), 0, z + k, 0, z); }
+    else { for (const x of [-1, 1]) for (const z of [-1, 1]) g.box(S / 2 - 0.012, 0.06, S / 2 - 0.012, c1, x * S / 4, -0.03, z * S / 4); for (const x of [-1, 1]) for (const z of [-1, 1]) { if (!alloy && !g.lean) for (let i = 0; i < 9; i++) g.raw(0.16, 0.008, 0.028, c1, x * S / 4 + (i % 3 - 1) * 0.33, 0.002, z * S / 4 + ((i / 3 | 0) - 1) * 0.33, 0, i % 2 ? 0.785 : -0.785); g.cyl(0.028, 0.028, 0.012, '#4a5055', x * (S / 2 - 0.1), 0.001, z * (S / 2 - 0.1), 0, 0, 0, 6); } }
+    for (const s of [-1, 1]) { g.sh = 0.9; g.box(S - 0.01, th - 0.05, 0.07, c2, 0, -th / 2 - 0.03, s * (S / 2 - 0.04)); g.box(0.07, th - 0.05, S - 0.01, c2, s * (S / 2 - 0.04), -th / 2 - 0.03, 0); g.sh = 1; }
+  };
   switch (p.t) {
-    case 'foundation': deck(a, b, 0.2); g.box(S - 0.06, 3, S - 0.06, '#77736b', 0, -1.7, 0); break;
+    case 'foundation': deck(a, b, 0.2); g.raw(S - 0.08, 3, S - 0.08, '#77736c', 0, -1.7, 0); break;
     case 'treeplat': deck(W1, W2, 0.18); for (let r = 0; r < 4; r++) g.box(0.12, 0.12, 1.5, W2, Math.sin(r * 1.57) * 0.6, -0.6, Math.cos(r * 1.57) * 0.6, 0.75, r * 1.57, 0); break;
     case 'floor': deck(a, b, 0.2); break;
     case 'wall': plate(S, H - 0.1, H / 2 - 0.05); break;
     case 'halfwall': plate(S, 1, 0.5); break;
-    case 'window': plate(S, 0.9, 0.45); plate(S, 0.55, H - 0.37); for (const x of [-1.05, 1.05]) g.box(0.4, 1.3, 0.12, a, x, 1.55, 0); g.box(0.05, 1.3, 0.06, b, 0, 1.55, 0); break;
+    case 'window':
+      plate(S, 0.9, 0.45); plate(S, 0.55, H - 0.37); for (const x of [-1.05, 1.05]) { g.sh = 0.94; g.box(0.4, 1.32, 0.1, a, x, 1.55, 0); } g.sh = 1;
+      for (const x of [-0.84, 0.84]) g.box(0.07, 1.32, 0.19, b, x, 1.55, 0); g.box(1.86, 0.08, 0.27, b, 0, 0.92, 0); g.box(1.75, 0.07, 0.19, b, 0, 2.17, 0); g.box(0.045, 1.24, 0.07, b, 0, 1.55, 0); g.box(1.64, 0.045, 0.07, b, 0, 1.6, 0); break;
     case 'door': {
-      for (const x of [-0.96, 0.96]) g.box(0.58, H - 0.1, 0.14, a, x, H / 2 - 0.05, 0); g.box(1.4, 0.45, 0.14, b, 0, 2.42, 0);
+      for (const x of [-0.975, 0.975]) { g.sh = 0.92; g.box(0.55, H - 0.1, 0.1, a, x, H / 2 - 0.05, 0); g.sh = 1; for (const y of [0.35, 1.35, 2.3]) g.box(0.55, 0.12, 0.15, b, x, y, 0); g.box(0.09, 2.24, 0.17, b, Math.sign(x) * 0.735, 1.12, 0); }
+      g.box(1.56, 0.42, 0.12, a, 0, 2.43, 0); g.box(1.56, 0.1, 0.18, b, 0, 2.25, 0); g.box(S - 0.1, 0.05, 0.05, DK, 0, 2.33, 0.13); for (const x of [-1, 0, 1]) g.box(0.05, 0.12, 0.09, DK, x, 2.35, 0.1);
       break;
     }
-    case 'roof': deck(a, b, 0.18); g.box(S, 0.12, 2.87, a, 0, 0.7, 0, Math.atan2(1.4, S)); g.box(S, 1.35, 0.08, a, 0, 0.68, -1.2); for (const x of [-1.2, 1.2]) for (let i = 0; i < 5; i++) g.box(0.08, 0.14 + i * 0.27, 0.5, b, x, 0.07 + i * 0.135, 1 - i * 0.5); break;
-    case 'stairs': for (let i = 0; i < 9; i++) g.box(S * 0.88, 0.09, 0.34, i % 2 ? a : b, 0, (i + 0.8) * H / 9, 1.1 - i * S / 9); for (const x of [-1, 1]) g.box(0.1, 0.22, 3.6, b, x, H / 2 - 0.1, 0, Math.atan2(H, S)); break;
-    case 'ladder': for (const x of [-0.3, 0.3]) g.box(0.08, H, 0.08, W2, x, H / 2, -1.09); for (let i = 0; i < 8; i++) g.box(0.6, 0.06, 0.06, W1, 0, 0.2 + i * 0.34, -1.09); break;
+    case 'roof': {
+      const an = Math.atan2(1.4, S), len = 2.87, up = new T.Matrix4().makeRotationX(an).setPosition(0, 0.7, 0), m0 = g.m.clone(); deck(a, b, 0.18); g.m.multiply(up); g.raw(S - 0.02, 0.06, len, b, 0, -0.02, 0);
+      if (wood) for (let k = 0; k < 7; k++) for (let i = 0; i < 6; i++) { g.sh = jit(i * 3 + k * 2); const o = k % 2 ? 0.1 : -0.1, x = -S / 2 + (i + 0.5) * S / 6 + o * (i > 0 && i < 5 ? 1 : 0.35); g.raw(S / 6 - 0.012, 0.028, len / 7 + 0.09, (i + k) % 5 ? a : b, x, 0.035, len / 2 - (k + 0.5) * len / 7, 0.09); }
+      else for (let i = 0; i < 11; i++) { g.sh = jit(i); g.box(S / 11 * (alloy ? 0.94 : 0.55), alloy ? 0.05 : 0.07, len, i === 3 && !alloy ? b : a, -S / 2 + (i + 0.5) * S / 11, 0.025, 0); }
+      g.sh = 1; for (const x of [-1, 1]) g.box(0.07, 0.15, len, b, x * (S / 2 - 0.035), 0.02, 0); g.m.copy(m0);
+      g.box(S, 1.3, 0.07, a, 0, 0.66, -1.2); for (const x of [-0.8, 0, 0.8]) g.box(0.1, 1.3, 0.1, b, x, 0.66, -1.2); for (const x of [-1.2, 1.2]) for (let i = 0; i < 5; i++) { g.sh = jit(i); g.box(0.07, 0.14 + i * 0.27, 0.49, wood && i % 2 ? b : a, x, 0.07 + i * 0.135, 1 - i * 0.5); } g.sh = 1; break;
+    }
+    case 'stairs': for (let i = 0; i < 9; i++) { g.sh = jit(i); g.box(S * 0.86, 0.07, 0.34, a, 0, (i + 0.8) * H / 9, 1.1 - i * S / 9); g.box(S * 0.84, 0.05, 0.05, b, 0, (i + 0.8) * H / 9 - 0.05, 1.24 - i * S / 9); } g.sh = 1; for (const x of [-1, 1]) { g.box(0.09, 0.26, 3.6, b, x, H / 2 - 0.1, 0, Math.atan2(H, S)); for (let i = 0; i < 9; i += 2) g.cyl(0.018, 0.018, 0.012, '#4a5055', x * 1.05, (i + 0.8) * H / 9 - 0.03, 1.1 - i * S / 9, 0, 0, 1.571, 5); } break;
+    case 'ladder': for (const x of [-0.3, 0.3]) g.box(0.08, H, 0.09, W2, x, H / 2, -1.09); for (let i = 0; i < 8; i++) { g.sh = jit(i); g.cyl(0.03, 0.03, 0.66, W1, 0, 0.2 + i * 0.34, -1.09, 0, 0, 1.571, 9); g.sh = 1; for (const x of [-0.3, 0.3]) g.box(0.1, 0.05, 0.11, '#4a5055', x, 0.2 + i * 0.34, -1.09); } break;
     case 'carbase': deck(RU, DK, 0.3); g.box(0.12, 0.02, 0.7, OR, 0, 0.012, -0.7); g.box(0.12, 0.02, 0.4, OR, -0.14, 0.012, -0.95, 0, -0.75); g.box(0.12, 0.02, 0.4, OR, 0.14, 0.012, -0.95, 0, 0.75); break;
     case 'hull': deck(W1, W2, 0.2); g.box(S - 0.02, 0.55, S - 0.02, W2, 0, -0.42, 0); g.box(S * 0.75, 0.15, S - 0.02, DK, 0, -0.72, 0); break;
     case 'rocketbase': deck(AL, '#8d979c', 0.3); for (const x of [-1, 1]) for (const z of [-1, 1]) { g.cyl(0.07, 0.07, 1.35, DK, x * 1.1, -0.95, z * 1.1); g.cyl(0.25, 0.3, 0.08, DK, x * 1.1, -1.6, z * 1.1); } break;
@@ -90,7 +160,8 @@ function device(g, p, st, d) {
   switch (p.t) {
     case 'campfire': for (let i = 0; i < 9; i++) g.ball(0.13, '#77736b', Math.cos(i * 0.7) * 0.42, 0.07, Math.sin(i * 0.7) * 0.42); for (let i = 0; i < 4; i++) g.cyl(0.05, 0.06, 0.6, W2, 0, 0.15, 0, 1.2, i * 1.57, 0, 6); if (st.w) for (let i = 0; i < 4; i++) g.cone(0.13, 0.5 + i * 0.08, i % 2 ? '#ffb03a' : '#ff6a1c', Math.cos(i * 1.7) * 0.1, 0.38, Math.sin(i * 1.7) * 0.1, 0, 0, 0, 5); break;
     case 'workbench': g.box(w, 0.12, l, W1, 0, h - 0.06, 0); for (const x of [-0.85, 0.85]) for (const z of [-0.35, 0.35]) g.box(0.12, h, 0.12, W2, x, h / 2, z); g.box(w, 0.08, l * 0.9, W2, 0, 0.3, 0); g.box(0.3, 0.2, 0.2, DK, 0.7, h + 0.1, 0.2); g.box(0.5, 0.03, 0.06, AL, -0.4, h + 0.02, 0, 0, 0.5); break;
-    case 'furnace': g.cyl(0.5, 0.6, 1.2, '#77736b', 0, 0.6, 0, 0, 0, 0, 9); g.cyl(0.2, 0.3, 0.6, '#5b5852', 0, 1.45, 0); g.box(0.5, 0.45, 0.1, st.w ? '#ff7a22' : '#1a1512', 0, 0.45, 0.56); break;
+    case 'furnace': g.cyl(0.52, 0.6, 1.1, '#77736c', 0, 0.55, 0, 0, 0, 0, 16); g.cyl(0.62, 0.64, 0.14, '#5b5852', 0, 0.07, 0, 0, 0, 0, 16); g.cyl(0.34, 0.54, 0.2, '#5b5852', 0, 1.2, 0, 0, 0, 0, 16); g.cyl(0.2, 0.24, 0.42, '#77736c', 0, 1.47, 0, 0, 0, 0, 12); g.cyl(0.24, 0.24, 0.06, '#5b5852', 0, 1.67, 0, 0, 0, 0, 12); for (const y of [0.32, 0.92]) g.tor(y > 0.5 ? 0.55 : 0.59, 0.022, DK, 0, y, 0, 1.571);
+      g.box(0.62, 0.56, 0.16, '#5b5852', 0, 0.5, 0.52); g.box(0.44, 0.38, 0.12, st.w ? '#ff7a22' : '#1a1512', 0, 0.5, 0.56); for (const x of [-0.12, 0, 0.12]) g.cyl(0.014, 0.014, 0.4, DK, x, 0.5, 0.63, 0, 0, 0, 6); g.box(0.6, 0.05, 0.26, DK, 0, 0.22, 0.62); break;
     case 'bed': g.box(w, 0.3, l, W2, 0, 0.2, 0); g.box(w - 0.1, 0.18, l - 0.1, '#7b8b6a', 0, 0.44, 0); g.box(w - 0.3, 0.14, 0.4, '#d8d0bd', 0, 0.56, -0.75); break;
     case 'seat': g.box(0.65, 0.16, 0.65, DK, 0, 0.42, 0); g.box(0.65, 0.75, 0.13, DK, 0, 0.8, 0.3, 0.12); g.box(0.2, 0.36, 0.2, ME, 0, 0.18, 0); break;
     case 'planter':
@@ -175,17 +246,60 @@ export function held(i) {
   if (i && TOOLS.includes(i)) item(g, i); else if (i) { g.m.makeScale(0.15, 0.15, 0.15).setPosition(0, 0.05, -0.05); item(g, i); }
   return g.done();
 }
-const TOOLS = ['hammer', 'hatchet', 'pickaxe', 'cutter', 'linker', 'lamp_hand', 'boltgun', 'rifle', 'scatter'];
+const TOOLS = ['hammer', 'hatchet', 'pickaxe', 'shovel', 'cutter', 'linker', 'lamp_hand', 'boltgun', 'rifle', 'scatter'];
 export const isTool = i => TOOLS.includes(i);
 // One model per item, used in the hand, on the ground and for its picture.
 export function item(g, i) {
-  const gun = ['boltgun', 'rifle', 'scatter'].includes(i);
-  const stick = l => { g.cyl(0.015, 0.02, l, '#8a6440', 0, l / 2 - 0.09, -0.04, 0, 0, 0, 14); g.cyl(0.022, 0.024, 0.13, '#33291f', 0, 0.0, -0.04, 0, 0, 0, 14); };
-  if (i === 'hammer') { stick(0.42); g.box(0.05, 0.055, 0.11, '#6b7074', 0, 0.31, -0.04); g.cyl(0.024, 0.024, 0.03, '#6b7074', 0, 0.31, -0.105, 1.57, 0, 0, 18); g.cyl(0.035, 0.035, 0.035, '#9ba1a5', 0, 0.31, -0.135, 1.57, 0, 0, 18); for (const x of [-0.014, 0.014]) { g.box(0.016, 0.026, 0.06, '#7d8286', x, 0.306, 0.035, 0.25); g.box(0.013, 0.016, 0.055, '#9ba1a5', x * 1.2, 0.29, 0.083, 0.55); } }
-  else if (i === 'hatchet') { stick(0.45); g.box(0.028, 0.08, 0.13, '#7d8286', 0, 0.32, -0.09); g.box(0.01, 0.13, 0.04, '#c5cbce', 0, 0.32, -0.17); }
-  else if (i === 'cutter') { g.box(0.06, 0.09, 0.2, OR, 0, 0.07, -0.08); g.box(0.045, 0.03, 0.12, DK, 0, 0.13, -0.06); g.cyl(0.095, 0.095, 0.012, '#c5cbce', 0, 0.09, -0.24, 0, 0, 1.571, 20); g.cyl(0.03, 0.03, 0.03, DK, 0, 0.09, -0.24, 0, 0, 1.571); for (let k = 0; k < 12; k++) g.box(0.012, 0.02, 0.02, '#e2e6e8', 0, 0.09 + Math.cos(k * 0.524) * 0.095, -0.24 + Math.sin(k * 0.524) * 0.095, k * 0.524); }
-  else if (i === 'pickaxe') { stick(0.48); g.box(0.032, 0.042, 0.4, '#7d8286', 0, 0.36, -0.04); g.cone(0.024, 0.12, '#c5cbce', 0, 0.355, -0.3, -1.57, 0, 0, 6); }
-  else if (gun) { g.box(0.045, 0.08, 0.42, i === 'boltgun' ? '#8a6440' : i === 'rifle' ? '#6b737a' : '#7a5238', 0, 0.075, -0.15); g.cyl(0.015, 0.015, 0.4, '#2d3134', 0, 0.1, -0.48, 1.57); g.box(0.01, 0.03, 0.01, '#2d3134', 0, 0.125, -0.64); if (i === 'scatter') g.cyl(0.015, 0.015, 0.4, '#2d3134', 0.033, 0.1, -0.48, 1.57); if (i === 'boltgun') { g.box(0.25, 0.015, 0.03, '#7d8286', -0.12, 0.1, -0.36, 0, 0.25); g.box(0.25, 0.015, 0.03, '#7d8286', 0.12, 0.1, -0.36, 0, -0.25); } else g.box(0.035, 0.14, 0.055, '#2d3134', 0, 0.0, -0.18, 0.15); }
+  const HD = '#33291f', IR = '#6b7074', SL = '#9ba1a5', PO = '#c5cbce', GU = '#2d3134', GR = '#4a5055', WD = '#7d5a3a', Z = -0.04;
+  // A turned handle: swells at the end and the grip, thinner below the head, with a leather wrap.
+  const stick = (l, wrap = true) => { g.turn([[0, -0.092], [0.02, -0.092], [0.0235, -0.082], [0.022, -0.06], [0.0175, -0.03], [0.018, 0.02], [0.019, 0.07], [0.0155, 0.13], [0.0145, l * 0.6], [0.0165, l - 0.1], [0.0165, l - 0.085], [0, l - 0.083]], '#8a6440', 0, 0, Z, 0, 0, 0, 16, 0.86, 1.12); if (wrap) for (let k = 0; k < 8; k++) g.turn([[0.0205, 0], [0.0232, 0.004], [0.0232, 0.013], [0.0205, 0.017]], HD, 0, -0.058 + k * 0.0165, Z, 0.09, k, 0, 14); };
+  const screw = (x, y, z, r = 0.005) => { g.cyl(r, r, 0.004, PO, x, y, z, 0, 0, 1.571, 8); g.raw(0.005, r * 0.35, r * 1.5, GU, x, y, z, 0.6); };
+  if (i === 'hammer') {
+    stick(0.42); g.side([[-0.026, 0.283], [0.022, 0.281], [0.03, 0.29], [0.03, 0.327], [0.02, 0.335], [-0.02, 0.337], [-0.03, 0.326]], 0.044, IR, 0, 0, Z, 0.005); g.box(0.02, 0.012, 0.028, '#c79a63', 0, 0.338, Z);
+    g.turn([[0.0165, 0], [0.0145, 0.018], [0.0155, 0.032], [0.026, 0.044], [0.0285, 0.05]], IR, 0, 0.308, -0.062, -1.571, 0, 0, 8); g.turn([[0.0285, 0], [0.0305, 0.004], [0.0305, 0.024], [0.027, 0.029], [0, 0.0305]], SL, 0, 0.308, -0.112, -1.571, 0, 0, 20);
+    for (const x of [-1, 1]) g.side([[-0.02, 0.294], [-0.02, 0.331], [-0.05, 0.331], [-0.085, 0.32], [-0.115, 0.296], [-0.132, 0.264], [-0.126, 0.262], [-0.106, 0.284], [-0.078, 0.299], [-0.048, 0.302]], 0.017, SL, x * 0.0125, 0, Z, 0.0028, null, 0, x * 0.07);
+  } else if (i === 'hatchet') {
+    stick(0.45); g.side([[-0.045, 0.29], [-0.052, 0.3], [-0.052, 0.345], [-0.045, 0.355], [0.025, 0.35], [0.06, 0.36], [0.1, 0.385], [0.1, 0.24], [0.062, 0.275], [0.025, 0.292]], 0.034, IR, 0, 0, Z, 0.004, [0.0, 0.1, 0.42]);
+    g.side([[0.092, 0.381], [0.112, 0.391], [0.127, 0.36], [0.132, 0.315], [0.127, 0.27], [0.112, 0.232], [0.092, 0.243], [0.1, 0.28], [0.103, 0.315], [0.1, 0.35]], 0.015, PO, 0, 0, Z, 0.001, [0.09, 0.13, 0.12]); g.box(0.012, 0.01, 0.045, '#c79a63', 0, 0.366, Z); for (const x of [-1, 1]) g.cyl(0.008, 0.008, 0.004, SL, x * 0.0175, 0.32, Z, 0, 0, 1.571, 10);
+  } else if (i === 'pickaxe') {
+    stick(0.48); g.box(0.045, 0.075, 0.062, IR, 0, 0.365, Z); g.box(0.016, 0.012, 0.03, '#c79a63', 0, 0.404, Z);
+    g.side([[0.02, 0.345], [0.02, 0.388], [0.09, 0.38], [0.16, 0.357], [0.225, 0.315], [0.25, 0.288], [0.215, 0.305], [0.15, 0.333], [0.085, 0.347]], 0.032, SL, 0, 0, Z, 0.004, [0.05, 0.25, 0.28]);
+    g.side([[-0.02, 0.388], [-0.02, 0.345], [-0.085, 0.343], [-0.15, 0.325], [-0.2, 0.298], [-0.208, 0.312], [-0.16, 0.352], [-0.09, 0.378]], 0.032, IR, 0, 0, Z, 0.004); g.box(0.058, 0.012, 0.022, PO, 0, 0.306, 0.164, 0.55); for (const x of [-1, 1]) screw(x * 0.0235, 0.365, Z, 0.008);
+  } else if (i === 'shovel') {
+    g.m = g.m.clone().multiply(new T.Matrix4().makeTranslation(0, -0.17, 0));
+    g.turn([[0, -0.2], [0.0165, -0.2], [0.0165, 0.1], [0.0175, 0.34], [0, 0.35]], '#8a6440', 0, 0, Z, 0, 0, 0, 14); g.turn([[0.0215, 0], [0.0235, 0.004], [0.0235, 0.115], [0.0195, 0.13]], IR, 0, 0.3, Z, 0, 0, 0, 14); for (const y of [0.33, 0.39]) screw(0.0235, y, Z, 0.006);
+    for (const x of [-1, 1]) g.box(0.014, 0.095, 0.018, IR, x * 0.033, -0.23, Z, 0, 0, x * 0.55); g.cyl(0.0135, 0.0135, 0.125, HD, 0, -0.268, Z, 0, 0, 1.571, 12);
+    const b = new T.BoxGeometry(0.19, 0.27, 0.007, 10, 9, 1), P = b.attributes.position; for (let k = 0; k < P.count; k++) { const u = P.getX(k) / 0.095, t = P.getY(k) / 0.27 + 0.5, q = Math.max(0, (t - 0.45) / 0.55), wd = Math.sqrt(1 - Math.min(0.995, q ** 1.8)); P.setXYZ(k, u * 0.095 * wd, P.getY(k), P.getZ(k) - (1 - u * u) * 0.024 * (1 - q * q) + t * t * 0.01 + 0.01); } b.computeVertexNormals(); g.add(b, IR, 0, 0.545, Z);
+    g.turn([[0.012, 0], [0.017, 0.02], [0.009, 0.12], [0.002, 0.16]], IR, 0, 0.42, Z - 0.006, 0.04, 0, 0, 10); for (const x of [-1, 1]) g.box(0.072, 0.012, 0.022, SL, x * 0.056, 0.413, Z + 0.004);
+  } else if (i === 'cutter') {
+    g.side([[-0.03, 0.02], [-0.03, 0.105], [0, 0.125], [0.12, 0.125], [0.165, 0.105], [0.165, 0.045], [0.13, 0.025]], 0.062, OR, 0, 0, 0, 0.007); g.side([[-0.045, -0.085], [-0.02, 0.03], [0.03, 0.03], [0.012, -0.085]], 0.034, HD, 0, 0, 0, 0.006);
+    g.cyl(0.036, 0.036, 0.1, GU, 0, 0.115, -0.05, 1.571, 0, 0, 16); for (let k = 0; k < 5; k++) g.cyl(0.039, 0.039, 0.006, GR, 0, 0.115, -0.015 - k * 0.018, 1.571, 0, 0, 16); for (const x of [-1, 1]) for (const [y, z] of [[0.045, 0.005], [0.045, -0.13], [0.1, -0.14]]) screw(x * 0.032, y, z);
+    g.box(0.022, 0.045, 0.12, GR, 0.028, 0.085, -0.2); g.cyl(0.095, 0.095, 0.005, PO, 0, 0.09, -0.25, 0, 0, 1.571, 36); for (let k = 0; k < 18; k++) g.raw(0.007, 0.017, 0.014, '#e2e6e8', 0, 0.09 + Math.cos(k * 0.349) * 0.096, -0.25 + Math.sin(k * 0.349) * 0.096, k * 0.349 + 0.5); g.cyl(0.028, 0.028, 0.02, GU, 0, 0.09, -0.25, 0, 0, 1.571, 14); screw(-0.012, 0.09, -0.25, 0.01);
+    const n = 9; for (let k = 0; k < n; k++) { const a = -0.5 + k * 0.24; g.box(0.03, 0.029, 0.012, OR, 0, 0.09 + Math.cos(a) * 0.112, -0.25 + Math.sin(a) * 0.112, a); } g.tor(0.03, 0.005, GR, 0, 0.005, -0.045, 0, 1.571);
+  } else if (i === 'rifle') {
+    // Receiver, dust cover, wooden handguard and stock, curved magazine, gas tube, sights and muzzle brake.
+    g.side([[-0.075, 0.05], [-0.075, 0.1], [-0.055, 0.112], [0.17, 0.112], [0.185, 0.1], [0.185, 0.052]], 0.04, IR, 0, 0, 0, 0.004); g.side([[-0.055, 0.105], [-0.045, 0.128], [0.12, 0.128], [0.13, 0.105]], 0.031, GR, 0, 0, 0, 0.006); for (let k = 0; k < 5; k++) g.raw(0.0325, 0.003, 0.008, GU, 0, 0.124, 0.03 - k * 0.026);
+    g.box(0.004, 0.02, 0.07, GU, 0.0205, 0.092, -0.06); g.cyl(0.005, 0.005, 0.028, PO, 0.033, 0.094, -0.035, 0, 0, 1.571, 10); g.ball(0.008, GU, 0.048, 0.094, -0.035, 1, 1, 1, 2);
+    g.side([[0.185, 0.052], [0.185, 0.095], [0.2, 0.101], [0.36, 0.098], [0.375, 0.09], [0.372, 0.06], [0.35, 0.05]], 0.044, WD, 0, 0, 0, 0.006); for (let k = 0; k < 4; k++) for (const x of [-1, 1]) g.raw(0.003, 0.01, 0.026, GU, x * 0.0215, 0.08, -0.215 - k * 0.04); g.box(0.047, 0.05, 0.012, GR, 0, 0.075, -0.186); g.box(0.043, 0.042, 0.012, GR, 0, 0.076, -0.374);
+    g.cyl(0.0095, 0.0095, 0.36, GU, 0, 0.083, -0.5, 1.571, 0, 0, 14); g.cyl(0.0075, 0.0075, 0.16, GR, 0, 0.107, -0.4, 1.571, 0, 0, 12); g.box(0.02, 0.045, 0.02, GR, 0, 0.095, -0.48); g.cyl(0.0145, 0.0145, 0.06, GR, 0, 0.083, -0.69, 1.571, 0, 0, 14); for (const z of [-0.675, -0.69, -0.705]) g.raw(0.031, 0.008, 0.006, GU, 0, 0.083, z);
+    g.box(0.018, 0.02, 0.018, GR, 0, 0.098, -0.61); g.box(0.0035, 0.028, 0.004, GU, 0, 0.12, -0.61); for (const x of [-1, 1]) g.box(0.003, 0.026, 0.014, GR, x * 0.011, 0.118, -0.61); g.box(0.024, 0.014, 0.028, GR, 0, 0.128, -0.14); for (const x of [-1, 1]) g.raw(0.007, 0.01, 0.005, GU, x * 0.007, 0.139, -0.13);
+    g.side([[0.075, 0.055], [0.138, 0.055], [0.146, 0.0], [0.166, -0.06], [0.185, -0.092], [0.13, -0.115], [0.108, -0.07], [0.085, -0.01]], 0.027, GR, 0, 0, 0, 0.003); for (const [f, y] of [[0.115, 0.012], [0.124, -0.025], [0.14, -0.06]]) g.box(0.03, 0.004, 0.05, GU, 0, y, -f, 0.22);
+    g.tor(0.026, 0.0035, GR, 0, 0.042, -0.045, 0, 1.571); g.box(0.005, 0.024, 0.007, GU, 0, 0.042, -0.042, 0.25); g.side([[-0.03, -0.055], [-0.018, 0.055], [0.018, 0.055], [0.004, -0.06]], 0.03, WD, 0, 0, 0, 0.007);
+    g.side([[-0.07, 0.055], [-0.07, 0.098], [-0.13, 0.092], [-0.25, 0.082], [-0.25, -0.02], [-0.225, -0.022], [-0.12, 0.038]], 0.033, WD, 0, 0, 0, 0.007); g.box(0.035, 0.104, 0.012, GU, 0, 0.031, 0.254);  for (const x of [-1, 1]) for (const z of [0.05, -0.02, -0.155]) screw(x * 0.0205, 0.068, z);
+  } else if (i === 'scatter') {
+    // Pump gun: barrel over a tube magazine, ribbed wooden pump, steel receiver, full stock.
+    g.side([[-0.08, 0.052], [-0.08, 0.1], [-0.05, 0.124], [0.13, 0.124], [0.15, 0.114], [0.15, 0.044], [-0.02, 0.044]], 0.044, IR, 0, 0, 0, 0.006); g.box(0.004, 0.026, 0.085, GU, 0.0225, 0.098, -0.075); g.cyl(0.0115, 0.0115, 0.062, '#a83f34', 0.0175, 0.098, -0.072, 1.571, 0, 0, 10);
+    g.cyl(0.0155, 0.0155, 0.5, GU, 0, 0.106, -0.39, 1.571, 0, 0, 16); g.cyl(0.0185, 0.0185, 0.022, GR, 0, 0.106, -0.637, 1.571, 0, 0, 16); g.cyl(0.0115, 0.0115, 0.01, '#101214', 0, 0.106, -0.645, 1.571, 0, 0, 12); g.cyl(0.0135, 0.0135, 0.42, GR, 0, 0.07, -0.35, 1.571, 0, 0, 14); g.cyl(0.0165, 0.0165, 0.026, SL, 0, 0.07, -0.565, 1.571, 0, 0, 14); g.box(0.026, 0.066, 0.016, GR, 0, 0.09, -0.535);
+    g.turn([[0.015, 0], [0.026, 0.006], [0.028, 0.02], [0.028, 0.13], [0.025, 0.148], [0.015, 0.152]], WD, 0, 0.07, -0.225, -1.571, 0, 0, 16); for (let k = 0; k < 7; k++) g.turn([[0.027, 0], [0.0305, 0.002], [0.0305, 0.007], [0.027, 0.009]], '#6e4d30', 0, 0.07, -0.245 - k * 0.0158, -1.571, 0, 0, 16);
+    g.ball(0.0045, '#e0b83c', 0, 0.125, -0.635, 1, 1, 1, 2); g.box(0.008, 0.005, 0.43, GR, 0, 0.123, -0.4); g.tor(0.027, 0.0035, GR, 0, 0.036, -0.045, 0, 1.571); g.box(0.005, 0.024, 0.007, GU, 0, 0.036, -0.042, 0.25);
+    g.side([[-0.075, 0.05], [-0.075, 0.104], [-0.12, 0.094], [-0.26, 0.09], [-0.26, -0.035], [-0.23, -0.035], [-0.13, 0.012], [-0.06, 0.0], [-0.03, -0.045], [0.0, -0.045], [0.0, 0.045]], 0.036, WD, 0, 0, 0, 0.008); g.box(0.038, 0.128, 0.016, HD, 0, 0.0275, 0.266); for (const x of [-1, 1]) for (const [y, z] of [[0.065, 0.04], [0.065, -0.115], [0.106, 0.02]]) screw(x * 0.0225, y, z, 0.006);
+  } else if (i === 'boltgun') {
+    // Crossbow: wooden stock, spring-steel limbs, string, loaded bolt, foot loop.
+    g.side([[-0.25, 0.09], [-0.12, 0.088], [-0.06, 0.1], [0.44, 0.1], [0.455, 0.09], [0.45, 0.06], [0.3, 0.052], [0.03, 0.05], [0.0, -0.055], [-0.034, -0.055], [-0.028, 0.03], [-0.12, 0.022], [-0.23, -0.02], [-0.25, -0.02]], 0.038, '#8a6440', 0, 0, 0, 0.007); g.box(0.04, 0.112, 0.014, HD, 0, 0.034, 0.254); g.raw(0.012, 0.004, 0.42, GU, 0, 0.1, -0.23); for (const x of [-1, 1]) g.box(0.006, 0.008, 0.36, GR, x * 0.011, 0.102, -0.25);
+    g.box(0.056, 0.06, 0.05, IR, 0, 0.078, -0.42); for (const x of [-1, 1]) { let px = 0.02, pz = -0.43, an = 0.12; for (let k = 0; k < 7; k++) { const l = 0.04; g.box(l + 0.006, 0.026 - k * 0.0022, 0.011 - k * 0.0006, k ? SL : IR, x * (px + Math.cos(an) * l / 2), 0.09, pz + Math.sin(an) * l / 2, 0, -x * an); px += Math.cos(an) * l; pz += Math.sin(an) * l; an += 0.1; } g.cyl(0.006, 0.006, 0.03, GU, x * px, 0.09, pz, 0, 0, 0, 8); const dx = px, dz = -0.13 - pz, L = Math.hypot(dx, dz); g.cyl(0.0022, 0.0022, L, '#d8cdb0', x * px / 2, 0.106, (pz - 0.13) / 2, 1.571, x * Math.atan2(-dx, dz), 0, 5); for (const z of [-0.2, -0.3]) screw(x * 0.0195, 0.075, z, 0.006); }
+    g.cyl(0.0048, 0.0048, 0.33, '#c79a63', 0, 0.109, -0.3, 1.571, 0, 0, 8); g.cone(0.0095, 0.035, PO, 0, 0.109, -0.48, -1.571, 0, 0, 6); for (const a of [0.6, 2.5, 4.7]) g.raw(0.0015, 0.014, 0.045, OR, Math.sin(a) * 0.01, 0.109 + Math.cos(a) * 0.01, -0.165, 0, 0, -a);
+    g.tor(0.036, 0.005, GR, 0, 0.062, -0.485, 1.571); g.box(0.022, 0.022, 0.03, GR, 0, 0.108, -0.12); g.tor(0.026, 0.0035, GR, 0, 0.032, -0.05, 0, 1.571); g.box(0.005, 0.024, 0.007, GU, 0, 0.032, -0.047, 0.25); g.box(0.012, 0.03, 0.006, GR, 0, 0.126, -0.07);
+  }
   else if (i === 'linker' || i === 'lamp_hand') { g.box(0.05, 0.07, 0.16, OR, 0, 0.055, -0.08); g.cyl(0.03, 0.02, 0.05, i === 'linker' ? '#5fc4d6' : '#fff2b8', 0, 0.055, -0.18, 1.57); }
   else thing(g, i);
 }

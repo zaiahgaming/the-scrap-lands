@@ -26,7 +26,7 @@ Players can share frame rate, ping and error messages with the host. The join sc
 ## First ten minutes
 
 1. Press **E** on loose sticks, stones, ferns and scrap.
-2. **Tab**: craft a Hatchet and Pickaxe.
+2. **Tab**: craft a Hatchet, Pickaxe and Shovel. The shovel digs sand on beaches and dry ground; melt it in a Furnace for glass.
 3. Hold the hammer, **right-click** to open the building menu, pick Foundation, left-click to place it.
 4. Build a Campfire (cooks, boils water) and a Workbench.
 5. Build a Furnace to turn scrap into metal bars, then a Tech Station to unlock metal walls, power, engines, robots and rockets.
@@ -37,7 +37,7 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 ## What is not done
 
 - **No public server list.** Friends need the host's address.
-- **It does not look realistic yet.** Plants have cut-out leaves and robots and players move on jointed bodies, but everything is still built from simple shapes made in code.
+- **It does not look realistic yet.** Tools, guns and building pieces have shaped models with wood, metal and stone surfaces, but robots, machines and rocks are still simple shapes, and everything is made in code. Digging leaves a hole you can see, but it does not change the ground itself.
 - **Balance is a first guess.** A script has played the opening (gather, craft, chop) with real keys. Nobody has played through to the second planet from nothing.
 - **30 players** passed an automated load test on one machine (steady updates, about 50 KB/s each). It has not been tried with 30 people.
 - Robots steer around things simply and can get stuck.
@@ -51,6 +51,6 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 | `shared/` | The whole simulation. Runs in the browser for single-player and in Node for multiplayer |
 | `client/` | Drawing, input, panels, sound |
 | `server/` | Hosts a shared world |
-| `test/` | `npm test` for the rules; `test/opening.mjs`, `test/anim.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load` |
+| `test/` | `npm test` for the rules; `test/opening.mjs`, `test/dig.mjs`, `test/anim.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load` |
 
 Uses [three.js](https://threejs.org) (MIT, in `vendor/`) and [ws](https://github.com/websockets/ws).
