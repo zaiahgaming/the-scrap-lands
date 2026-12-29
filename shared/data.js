@@ -12,7 +12,7 @@ export const ITEMS = {
   wood: I('Wood', 'mat'), stone: I('Stone', 'mat'), fiber: I('Plant Fiber', 'mat'),
   scrap: I('Scrap Metal', 'mat'), panel: I('Sheet Panel', 'mat'), gear: I('Gear', 'mat'), spring: I('Spring', 'mat'),
   wire: I('Copper Wire', 'mat'), circuit: I('Circuit Board', 'mat'), rubber: I('Rubber', 'mat'),
-  coal: I('Charcoal', 'mat'), metal: I('Metal Bar', 'mat'), glass: I('Glass', 'mat'), sand: I('Sand', 'mat'), dirt: I('Dirt', 'mat', { desc: 'Right-click with a shovel to fill in dug ground.' }),
+  coal: I('Coal', 'mat', { desc: 'Dug out of cave walls, or made by burning wood in a furnace.' }), metal: I('Metal Bar', 'mat'), glass: I('Glass', 'mat'), sand: I('Sand', 'mat'), dirt: I('Dirt', 'mat', { desc: 'Right-click with a shovel to fill in dug ground.' }),
   titan: I('Titanium Ore', 'mat'), crystal: I('Power Crystal', 'mat'), ice: I('Ice', 'mat'), alloy: I('Alloy Plate', 'mat'),
   cloth: I('Cloth', 'mat'), biofuel: I('Biofuel', 'mat', { stack: 50 }),
   // Food and drink: f food, w water, h health
@@ -73,6 +73,7 @@ export const CHOP = {
   tree: { each: [['wood', 3, 5]], end: [['wood', 8, 12], ['fiber', 1, 3]] },
   rock: { each: [['stone', 3, 4]], end: [['stone', 5, 8], ['sand', 2, 4, 0.7]] },
   wreck: { each: [['scrap', 2, 4], ['panel', 1, 1, 0.3]], end: [['panel', 2, 4], ['circuit', 1, 2, 0.7], ['gear', 1, 2], ['wire', 2, 4], ['rubber', 1, 2, 0.5]] },
+  'ore:coal': { each: [['coal', 2, 3]], end: [['coal', 3, 5], ['stone', 1, 3]] },
   'ore:titan': { each: [['titan', 2, 3]], end: [['titan', 3, 6]] },
   'ore:crystal': { each: [['crystal', 1, 1]], end: [['crystal', 2, 3]] },
   'ore:ice': { each: [['ice', 2, 3]], end: [['ice', 3, 5]] },
@@ -112,7 +113,7 @@ export const PIECES = {
   planter: P('Garden Planter', 'craft', 'free', { cost: { wood: 10, fiber: 4 }, size: [2.2, 0.5, 1.1], hp: 140, act: true, plant: 3, cap: { water: 60 }, desc: 'Room for three plants. Gardens draw robots at night!' }),
   raincatcher: P('Dew Catcher', 'craft', 'free', { cost: { wood: 8, cloth: 3 }, size: [1.3, 1.4, 1.3], hp: 100, act: true, cap: { water: 60 }, desc: 'Slowly collects drinkable water.' }),
 
-  generator: P('Fuel Generator', 'power', 'free', { cost: { scrap: 20, gear: 4, wire: 6 }, size: [1.4, 1.05, 0.85], inv: 1, gen: 6, cap: { fuel: 60 }, tech: 'power', act: true, desc: 'Burns wood, charcoal or biofuel. Makes 6 power.' }),
+  generator: P('Fuel Generator', 'power', 'free', { cost: { scrap: 20, gear: 4, wire: 6 }, size: [1.4, 1.05, 0.85], inv: 1, gen: 6, cap: { fuel: 60 }, tech: 'power', act: true, desc: 'Burns wood, coal or biofuel. Makes 6 power.' }),
   solar: P('Solar Panel', 'power', 'free', { cost: { panel: 4, glass: 4, wire: 4, circuit: 1 }, size: [2, 1.15, 1.3], gen: 3, tech: 'power', desc: 'Up to 3 power in daylight.' }),
   windmill: P('Wind Turbine', 'power', 'free', { cost: { scrap: 14, gear: 3, wire: 5, panel: 3 }, size: [0.8, 4.6, 0.8], gen: 2, tech: 'power', desc: 'About 2 power, day and night. Needs air to turn.' }),
   battery: P('Battery', 'power', 'free', { cost: { metal: 4, wire: 6, circuit: 1 }, size: [0.8, 0.85, 0.55], store: 400, tech: 'power', act: true }),

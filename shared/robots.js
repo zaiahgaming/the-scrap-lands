@@ -30,8 +30,16 @@ export function hurtRobot(W, b, n, by) {
   if (b.owner) { const inv = b.inv.filter(Boolean); if (inv.length) W.drop(b.pos, null, 0, inv, 1800); const p = W.players.get(b.owner); if (p) W.toast(p, `${b.name} was destroyed`, 'bad'); }
 }
 
+const d2 = new Vector3(), way = new Vector3();
+// Raiders gather outside the cave a base is in.
+const gate = (W, s) => { const c = W.planets[s.planet].caveOf(s.pos); return c && !s.mobile ? c.front : s.pos; };
+// Head for a place, through a cave if need be.
+const toward = (W, b, to) => want.copy(W.planets[b.planet].route(b.pos, to, way) || to).sub(b.pos);
 // A spot on dry ground `dist` metres from pos, or null.
 export function landNear(W, planet, pos, dist, spread = 0, tries = 24) {
+  const at = planet.groundAt(pos), cv = at.cave; if (cv) { // inside a cave: somewhere close by on its floor
+    const o = cv.local(planet.upAt(pos, d2), {}); for (let i = 0; i < tries; i++) { const q = Math.random() * 6.283, r = Math.min(5, dist + Math.random() * spread), x = o.x + Math.cos(q) * r, z = o.z + Math.sin(q) * r, s = cv.shape(x, z); if (x > cv.tm && s.u < 0.75 && s.roof - s.floor > 2) return cv.point(x, z, s.floor + 0.1); } return pos.clone();
+  }
   const u = planet.upAt(pos, new Vector3()), t = new Vector3(u.y, u.z, u.x).cross(u).normalize(), s = new Vector3().copy(u).cross(t), d = new Vector3();
   for (let i = 0; i < tries; i++) {
     const ang = Math.random() * 6.283, r = dist + Math.random() * spread; d.copy(u).addScaledVector(t, Math.cos(ang) * r / planet.R).addScaledVector(s, Math.sin(ang) * r / planet.R).normalize();
@@ -51,17 +59,18 @@ function walk(W, b, dirv, speed, dt, near) {
     if (pushSphere(near, c, T.r, { hit })) { b.pos.add(c).sub(a); for (const h of hit) if (Math.abs(h.n.dot(up)) < 0.6 && h.part !== 'ladder') block = h; }
   }
   if (planet.sea) for (const g of planet.giants()) if (g.pos.distanceToSquared(b.pos) < 64 && !W.goneMap.has(g.id)) { a.copy(b.pos).sub(g.pos); const al = a.dot(g.dir), r = girth(g, al) + T.r; if (al > 60) continue; a.addScaledVector(g.dir, -al); const d = a.length(); if (d < r && d > 1e-3) { a.multiplyScalar(1 / d); b.pos.addScaledVector(a, r - d); c.set(g.dir.y * a.z - g.dir.z * a.y, g.dir.z * a.x - g.dir.x * a.z, g.dir.x * a.y - g.dir.y * a.x); b.pos.addScaledVector(c, (c.dot(dirv) < 0 ? -1 : 1) * speed * dt * 0.7); } } // around a giant trunk
+  planet.keepIn(b.pos, T.fly ? 0.5 : Math.min(2.1, T.tall));
   planet.upAt(b.pos, up); const g = planet.groundAt(b.pos); let floor = g.alt - g.ground, lift = 0;
   if (planet.sea && g.ground < 0) floor = g.alt - 0.05;
   if (near.length && !T.fly) { dn.copy(up).negate(); a.copy(b.pos).addScaledVector(up, 1.1); const h = rayStructs(near, a, dn, 6, null, q => PIECES[q.p.t].slot === 'floor' || PIECES[q.p.t].slot === 'stairs'); if (h) floor = Math.min(floor, h.t - 1.1); }
-  if (T.fly) lift = T.fly + (b.rise || 0) + Math.sin(W.t * 1.7 + b.id) * 0.5;
+  if (T.fly) lift = T.fly + (b.rise || 0) + Math.sin(W.t * 1.7 + b.id) * 0.5; if (g.cave && T.fly) lift = Math.min(lift, Math.max(0.6, g.roof - g.ground - 0.8));
   const dy = lift - floor; b.pos.addScaledVector(up, T.fly ? Math.max(-6 * dt, Math.min(6 * dt, dy * Math.min(1, dt * 3))) : dy > 0 ? dy : Math.max(dy, -12 * dt));
   b.moved = b.pos.distanceTo(was) / dt; return block;
 }
 function sees(W, b, target, near, tallSelf, tallT) {
   const planet = W.planets[b.planet]; planet.upAt(b.pos, up); a.copy(b.pos).addScaledVector(up, tallSelf); b2.copy(target).addScaledVector(up, tallT); dir.copy(b2).sub(a); const d = dir.length(); dir.multiplyScalar(1 / (d || 1));
   if (near.length) { const h = rayStructs(near, a, dir, d - 0.4); if (h) return h; }
-  for (let t = 3; t < d - 2; t += 3) if (planet.groundAt(c.copy(a).addScaledVector(dir, t)).clear < 0) return { t };
+  const fine = planet.nearCave(a) || planet.nearCave(b2), e = fine ? 0.8 : 3; for (let t = e; t < d - (fine ? 0.6 : 2); t += e) if (planet.groundAt(c.copy(a).addScaledVector(dir, t)).gap < 0) return { t };
   return null;
 }
 const nearStructs = (W, pos, r) => { const o = []; for (const s of W.structs.values()) if (s.pos.distanceToSquared(pos) < (s.radius + r) ** 2) o.push(s); return o; };
@@ -89,14 +98,14 @@ function hostile(W, b, dt, list) {
   if (T.fly) { const s = !tpos && b.raid != null && W.structs.get(b.raid), at = tpos || (s && s.planet === b.planet ? s.pos : null); b.rise = at ? Math.max(0, Math.min(70, W.planets[b.planet].groundAt(at).clear + 1.5 - T.fly)) : 0; } // up to a treehouse
   if (!tpos) { b.wind = false; // head for the raid's garden, wherever it is now
     const s = b.raid != null && W.structs.get(b.raid); if (T.still) { return; }
-    want.set(0, 0, 0); if (s && s.planet === b.planet) want.copy(s.pos).sub(b.pos); else want.copy(b.fwd).applyAxisAngle(W.planets[b.planet].upAt(b.pos, up), (Math.random() - 0.5) * 0.4);
+    want.set(0, 0, 0); if (s && s.planet === b.planet) toward(W, b, s.pos); else want.copy(b.fwd).applyAxisAngle(W.planets[b.planet].upAt(b.pos, up), (Math.random() - 0.5) * 0.4);
     const bl = walk(W, b, want, T.sp * (s ? 1 : 0.35), dt, near); if (bl && b.cool <= 0) smash(W, b, T, bl.s, bl.p); return;
   }
   const dist = tpos.distanceTo(b.pos), hitR = T.reach + (tg && tg.pc ? 0.9 : 0);
-  want.copy(tpos).sub(b.pos); const wv = want.clone();
+  const pl_ = W.planets[b.planet], apart = pl_.caveOf(tpos) !== pl_.caveOf(b.pos); const wv = (T.still ? want : toward(W, b, tpos)).clone(); want.copy(tpos).sub(b.pos);
   let go = 1, blockSee = null;
   if (T.ranged) { if (dist < T.reach) { blockSee = sees(W, b, tpos, near, T.fly ? 0.2 : T.tall * 0.8, tg.pc ? 0.4 : 1); const mine = blockSee && blockSee.p && tg.pc && blockSee.p.id === tg.pc[1]; if (!blockSee || mine) { blockSee = null; go = dist < T.reach * 0.35 ? -0.6 : 0; } } }
-  else if (dist < hitR || b.wind) go = 0; // planted while winding up, so the blow can be dodged
+  else if (dist < hitR && !apart || b.wind) go = 0; // planted while winding up, so the blow can be dodged
   // Keep apart from each other
   for (const o of list) if (o !== b && o.planet === b.planet) { a.copy(b.pos).sub(o.pos); const d = a.length(); if (d < 1.6 && d > 0.01) wv.addScaledVector(a, (1.6 - d) * 2.5 * dist / d / 3); }
   if (T.still) { b.fwd.copy(want).addScaledVector(W.planets[b.planet].upAt(b.pos, up), -want.dot(up)).normalize(); }
@@ -110,8 +119,8 @@ function hostile(W, b, dt, list) {
     if (player && player.seat) hit = hit && Math.random() < 0.6;
     W.planets[b.planet].upAt(b.pos, up); a.copy(b.pos).addScaledVector(up, T.fly ? 0 : T.tall * 0.75).addScaledVector(b.fwd, T.r); b2.copy(tpos).addScaledVector(up, tg.pc ? 0.3 : 1); if (!hit) b2.add(c.randomDirection().multiplyScalar(1.4));
     W.nearTo(b.pos, { t: 'fx', k: 'zap', o: r3(a), e: r3(b2), id: b.id }, 200); if (hit) harm(W, b, T, player, bot);
-  } else if (b.wind) { b.wind = false; b.cool = Math.max(0.2, T.rate - T.wind); b.act = 2; W.nearTo(b.pos, { t: 'fx', k: 'slam', pos: r3(b.pos), id: b.id }, 80); if (dist < hitR + 0.25) harm(W, b, T, player, bot); }
-  else if (dist < hitR) { b.wind = true; b.cool = T.wind; W.nearTo(b.pos, { t: 'fx', k: 'wind', id: b.id, d: T.wind + 0.12 }, 80); }
+  } else if (b.wind) { b.wind = false; b.cool = Math.max(0.2, T.rate - T.wind); b.act = 2; W.nearTo(b.pos, { t: 'fx', k: 'slam', pos: r3(b.pos), id: b.id }, 80); if (dist < hitR + 0.25 && !apart) harm(W, b, T, player, bot); }
+  else if (dist < hitR && !apart) { b.wind = true; b.cool = T.wind; W.nearTo(b.pos, { t: 'fx', k: 'wind', id: b.id, d: T.wind + 0.12 }, 80); }
 }
 function harm(W, b, T, player, bot) {
   const k = W.settings.hard ? 1.35 : 1;
@@ -155,13 +164,13 @@ function trader(W, b, dt) {
 // ---------- Scrap Bots ----------
 const KIND = { wood: ['tree', 'pick:stick'], stone: ['rock', 'pick:pebble'], fiber: ['pick:fern'], scrap: ['scrap'], food: ['bush'], ore: ['ore'], wreck: ['wreck'] };
 function findJob(W, b, what) {
-  const ks = KIND[what] || KIND.scrap; let best = null, bd = 60; const pl = W.planets[b.planet];
-  pl.eachNear(b.pos, 44, it => { if (!ks.includes(it.kind) && !ks.includes(`${it.kind}:${it.type}`) || it.type === 'giant' || W.goneMap.has(it.id) || (pl.sea && it.h < -0.8)) return; if (b.skip && b.skip[it.id] > W.t) return; const d = it.pos.distanceTo(b.pos); if (d < bd) { for (const o of W.robots.values()) if (o !== b && o.job === it.id) return; bd = d; best = it; } });
+  const ks = KIND[what] || KIND.scrap; let best = null, bd = 60; const pl = W.planets[b.planet], cv = pl.caveOf(b.pos);
+  pl.eachNear(b.pos, 44, it => { if ((it.cave || null) !== cv || !ks.includes(it.kind) && !ks.includes(`${it.kind}:${it.type}`) || it.type === 'giant' || W.goneMap.has(it.id) || (pl.sea && it.h < -0.8)) return; if (b.skip && b.skip[it.id] > W.t) return; const d = it.pos.distanceTo(b.pos); if (d < bd) { for (const o of W.robots.values()) if (o !== b && o.job === it.id) return; bd = d; best = it; } });
   return best;
 }
 function goTo(W, b, pos, stop, dt, near) {
   const d = pos.distanceTo(b.pos); if (d <= stop) { walk(W, b, want.set(0, 0, 0), 0, dt, near); return true; }
-  want.copy(pos).sub(b.pos); if (b.dodge > 0) { b.dodge -= dt; want.applyAxisAngle(W.planets[b.planet].upAt(b.pos, up), b.dodgeDir * 1.2); }
+  toward(W, b, pos); if (b.dodge > 0) { b.dodge -= dt; want.applyAxisAngle(W.planets[b.planet].upAt(b.pos, up), b.dodgeDir * 1.2); }
   walk(W, b, want, BOTS.scrapbot.sp * (d > 14 ? 1.25 : 1), dt, near); b.act = 1;
   if (b.moved < 1.4) { b.stuck += dt; if (b.stuck > 0.5 && !(b.dodge > 0)) { b.dodge = 0.9; b.dodgeDir = Math.random() < 0.5 ? 1 : -1; } } else b.stuck = Math.max(0, b.stuck - dt * 0.5);
   return false;
@@ -236,7 +245,7 @@ export function tickRaids(W, dt) {
       } else {
         r.next -= dt;
         if (!n || (!night && W.t > r.at + 60)) { endRaid(W, r, n ? 'Sunrise. The raiders shut down' : 'The garden is gone. The raiders withdraw'); continue; }
-        if (r.todo > 0 && r.next <= 0) { r.next = 20; let wave = Math.min(r.todo, Math.max(2, Math.ceil(r.n / 3)), 55 - W.robots.size); const side = () => landNear(W, W.planets[s.planet], s.pos, 46 + s.radius, 14, 60), sides = wave > 3 ? [side(), side()] : [side()]; while (wave-- > 0) { const from = sides[wave % sides.length]; const at = from && landNear(W, W.planets[s.planet], from, 1, 5, 6); const type = at && !highUp(W, s) ? pickType(n, W.t / DAY) : 'drone'; const pos = at || offshore(W, s); spawnRobot(W, type, pos, { raid: s.id, night: true, planet: s.planet }); r.todo--; } }
+        if (r.todo > 0 && r.next <= 0) { r.next = 20; let wave = Math.min(r.todo, Math.max(2, Math.ceil(r.n / 3)), 55 - W.robots.size); const side = () => landNear(W, W.planets[s.planet], gate(W, s), 46 + s.radius, 14, 60), sides = wave > 3 ? [side(), side()] : [side()]; while (wave-- > 0) { const from = sides[wave % sides.length]; const at = from && landNear(W, W.planets[s.planet], from, 1, 5, 6); const type = at && !highUp(W, s) ? pickType(n, W.t / DAY) : 'drone'; const pos = at || offshore(W, s); spawnRobot(W, type, pos, { raid: s.id, night: true, planet: s.planet }); r.todo--; } }
         const now = r.todo + [...W.robots.values()].filter(b => b.raid === s.id && b.night).length; if (now !== r.left) { r.left = now; W.all({ t: 'raid', r: W.pubRaid() }); } if (now === 0) endRaid(W, r, 'Raid beaten. The garden is safe tonight');
       }
     }
@@ -247,12 +256,12 @@ export function tickRaids(W, dt) {
 }
 // Too high for anything that walks: only drones come.
 const highUp = (W, s) => !s.mobile && W.planets[s.planet].groundAt(s.pos).clear > 5;
-function offshore(W, s) { const pl = W.planets[s.planet], u = pl.upAt(s.pos, new Vector3()), t = new Vector3().randomDirection().cross(u).normalize(); return s.pos.clone().addScaledVector(t, 45 + s.radius).addScaledVector(u, 5); }
+function offshore(W, s) { const pl = W.planets[s.planet], at = gate(W, s), u = pl.upAt(at, new Vector3()), t = new Vector3().randomDirection().cross(u).normalize(); return at.clone().addScaledVector(t, 45 + s.radius).addScaledVector(u, 5); }
 function endRaid(W, r, msg) { r.on = false; for (const b of [...W.robots.values()]) if (b.raid === r.s && b.night) { W.robots.delete(b.id); W.nearTo(b.pos, { t: 'fx', k: 'spark', pos: r3(b.pos) }, 150); W.all({ t: 'rx', id: b.id }); } W.raids.delete(r.s); W.all({ t: 'raid', r: W.pubRaid() }); W.all({ t: 'toast', m: msg }); }
 function pickType(plants, days) { const x = Math.random(), k = Math.min(1, days / 10); if (days > 2 && x < 0.08 + k * 0.1 + Math.min(0.06, plants * 0.004)) return 'brute'; if (x < 0.26 + k * 0.24) return 'gunner'; if (x < 0.4 + k * 0.26 && days > 0.9) return 'drone'; return 'crawler'; }
 export function strike(W, online) {
   W.nextStrike = W.t + 900 + Math.random() * 1500; const pool = [...W.structs.values()].filter(s => s.pieces.size >= 3 && (s.tree || W.planets[s.planet].groundAt(s.pos).clear < 8) && !(W.raids.get(s.id) || {}).on); if (!pool.length) return null;
-  const s = pool[Math.floor(Math.random() * pool.length)], n = 2 + Math.floor(Math.random() * 2) + Math.floor(online / 4); const pl = W.planets[s.planet], from = landNear(W, pl, s.pos, 40 + s.radius, 12, 40);
+  const s = pool[Math.floor(Math.random() * pool.length)], n = 2 + Math.floor(Math.random() * 2) + Math.floor(online / 4); const pl = W.planets[s.planet], from = landNear(W, pl, gate(W, s), 40 + s.radius, 12, 40);
   for (let i = 0; i < n; i++) { const at = from && landNear(W, pl, from, 1, 4, 6); spawnRobot(W, at && !highUp(W, s) ? (Math.random() < 0.7 ? 'crawler' : 'gunner') : 'drone', at || offshore(W, s), { raid: s.id, until: W.t + 420, planet: s.planet }); }
   W.all({ t: 'toast', m: `Robots are striking ${!W.multi ? 'your' : s.by ? `${s.by}'s` : 'a'} ${s.kind === 'base' ? 'building' : s.kind}`, k: 'bad' }); return s;
 }
@@ -265,6 +274,8 @@ function visitors(W) {
   for (const p of W.online()) {
     const pl = W.planets[p.planet]; if (pl.groundAt(p.pos).clear > 60) continue;
     if (mine.length < 80) pl.eachNear(p.pos, 95, it => { if (it.kind !== 'wreck' || !it.sentry || W.goneMap.has(it.id) || (W.deadSentries[it.id] || 0) > W.t || mine.some(b => b.site === it.id) || p.pos.distanceTo(it.pos) < 30) return; if (p.planet === 0 && it.pos.distanceTo(start) < 70) return; for (const s of W.structs.values()) if (s.pos.distanceTo(it.pos) < s.radius + 28) return; const at = landNear(W, pl, it.pos, 2.6 * it.scale, 0.5); if (at) mine.push(spawnRobot(W, 'sentry', at, { site: it.id, planet: p.planet })); });
+    // Some caves have a sentry at the far end.
+    if (mine.length < 80) for (const c of pl.caves()) { if (!c.guard || c.guard.distanceToSquared(p.pos) > 4900 || c.guard.distanceToSquared(p.pos) < 200) continue; const id = `${c.id}/g`; if ((W.deadSentries[id] || 0) > W.t || mine.some(b => b.site === id) || [...W.structs.values()].some(s => s.pos.distanceTo(c.guard) < s.radius + 14)) continue; mine.push(spawnRobot(W, 'sentry', c.guard.clone(), { site: id, planet: p.planet })); }
     if (p.planet === 0 && Math.random() < 0.02 && !mine.some(b => b.type === 'trader' && b.pos.distanceTo(p.pos) < 260)) { const at = landNear(W, pl, p.pos, 50, 25); if (at) { mine.push(spawnRobot(W, 'trader', at, { planet: 0 })); W.toast(p, 'A trading robot is nearby'); } }
     if (p.planet === 1 && Math.random() < 0.03 && mine.filter(b => b.roam).length < 4) { const at = landNear(W, pl, p.pos, 60, 20); if (at) mine.push(spawnRobot(W, Math.random() < 0.5 ? 'crawler' : 'gunner', at, { planet: 1, roam: true })); }
   }

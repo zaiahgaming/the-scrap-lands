@@ -24,5 +24,6 @@ export const STEPS = [
 export const ALERTS = [
   { k: 'water', when: g => g.me.water < 40, t: () => 'You are getting thirsty. Press E at the edge of the water to drink. With an Empty Bottle it fills that instead, and a Campfire boils it clean.', done: g => g.me.water >= 55 },
   { k: 'food', when: g => g.me.food < 40, t: () => 'You are getting hungry. Pick berries with E, then hold them and left-click to eat.', done: g => g.me.food >= 55 },
+  { k: 'cave', when: g => g.deep > 5, t: g => own(g, 'lamp_hand') ? 'Caves hold coal and ore. Hold the Hand Lamp to see, and bring a Pickaxe.' : 'It gets dark in here. Make a Hand Lamp at a Workbench, or build a Campfire for light. Caves hold coal and ore.', secs: 14 },
   { k: 'garden', when: g => g.has('planter'), t: () => 'Gardens draw robots at night. You get a warning first. Put walls round it, or defend it.', secs: 14 },
 ];

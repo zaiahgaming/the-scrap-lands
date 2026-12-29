@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { S, H, PIECES } from '../shared/data.js';
 import { tree } from './trees.js';
-import { rock, ore, scrap, PARTS } from './nature.js';
+import { rock, spike, ore, scrap, PARTS } from './nature.js';
 import { device, TURN, at, tube, blade } from './devices.js';
 
 const M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), col = new T.Color();
@@ -163,6 +163,7 @@ export function natural(kind, type, lean, variant) {
   const g = new Geo(); g.lean = lean;
   if (kind === 'tree') tree(g, type, variant);
   else if (kind === 'ore') ore(g, type);
+  else if (kind === 'rock' && type === 4) spike(g);
   else if (kind === 'rock') rock(g, type + 1, ['#7b7870', '#8b8375', '#6b5248', '#7a5d4e'][type], ['#5f6b45', '#74734f', '#8a6a58', '#94745f'][type], 0.95);
   else if (type === 'fern') { g.ctr = [0, -0.6, 0]; for (let i = 0; i < 9; i++) g.frond(2, 0.3, 0.62 + (i % 3) * 0.1, 0.6, 0.55, i % 2 ? '#6b9a48' : '#5a883e', 0, 0.02, 0, i * 0.7); g.ctr = null; }
   else if (kind === 'bush') {

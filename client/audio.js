@@ -1,11 +1,12 @@
 // All sound is made on the fly: no audio files. Sounds come from where they happen, and dull with distance.
 import * as T from 'three';
 import { S, H } from '../shared/data.js';
+import { daylight } from '../shared/caves.js';
 const v = new T.Vector3(), r = new T.Vector3(), L = new T.Vector3(), rand = (a, b) => a + Math.random() * (b - a);
 // What each machine sounds like while it runs.
 const HUM = { campfire: 'fire', furnace: 'fire', generator: 'motor', drill: 'motor', recycler: 'motor', pump: 'hum', crafter: 'hum', battery: null, oxygen: 'hum', techstation: 'hum', turret: 'hum', booster: 'hum', windmill: 'blade', sprinkler: 'spray' };
 // How loud each sound is next to the others.
-const LEVEL = { whoosh: 9, pick: 7, build: 1.7, good: 1.9, no: 2.2, alarm: 2.4, door: 1.9, hurt: 4, hit: 6, thud: 3.2, brute: 1.7, claw: 6, servo: 5, eat: 3.4, drink: 2.4, boom: 2.6, click: 4, stone: 4.5, chop: 4.2, clang: 4.2 }, STEP = { grass: 13, sand: 10, stone: 9, snow: 5, metal: 5, wood: 3, water: 5 };
+const LEVEL = { whoosh: 9, pick: 7, build: 1.7, good: 1.9, no: 2.2, alarm: 2.4, door: 1.9, hurt: 4, hit: 6, thud: 3.2, brute: 1.7, claw: 6, servo: 5, eat: 3.4, drink: 2.4, boom: 2.6, click: 4, stone: 4.5, chop: 4.2, clang: 4.2, drip: 13 }, STEP = { grass: 13, sand: 10, stone: 9, snow: 5, metal: 5, wood: 3, water: 5 };
 const REACH = { fire: 14, motor: 34, hum: 11, blade: 24, spray: 12, drone: 42 };
 export class Sound {
   constructor(C) { this.C = C; this.vol = 0.6; this.scan = 0; this.bus = 0; this.made = 0; }
@@ -33,7 +34,7 @@ export class Sound {
   // Struck metal rings at several pitches that do not line up.
   ring(f, t, g) { for (const [k, a, b] of [[1, 1, 1], [2.76, 0.6, 0.7], [5.4, 0.35, 0.45], [8.93, 0.2, 0.25]]) this.tone(f * k * rand(0.99, 1.01), t * b, 'sine', g * a, f * k * 0.995); }
   play(k, pos, how) {
-    if (!this.x) return; const loud = k === 'gun' || k === 'boom', p = this.spot(pos, loud ? 190 : 70); if (p.g < 0.004) return; this.made++; p.g *= k === 'step' ? STEP[how] || STEP.grass : LEVEL[k] || 3.4; this.to = this.chain(p, loud ? 0.8 : ['clang', 'chop', 'thud', 'build', 'brute'].includes(k) ? 0.22 : 0.06); const q = rand(0.92, 1.08);
+    if (!this.x) return; const loud = k === 'gun' || k === 'boom', p = this.spot(pos, loud ? 190 : 70); if (p.g < 0.004) return; this.made++; p.g *= k === 'step' ? STEP[how] || STEP.grass : LEVEL[k] || 3.4; this.to = this.chain(p, loud ? 0.8 : ['clang', 'chop', 'thud', 'build', 'brute'].includes(k) ? 0.22 : 0.06 + (this.cave || 0) * 0.5); const q = rand(0.92, 1.08);
     switch (k) {
       case 'step': this.step(how || 'grass', q); break;
       case 'whoosh': this.hiss(500 * q, 0.2, 0.16, 1.2, 'bandpass', 0, 1500); break;
@@ -57,6 +58,7 @@ export class Sound {
       case 'brute': this.tone(rand(120, 140), 0.2, 'sawtooth', 0.05, 190); this.hiss(300, 0.16, 0.85, 0.5, 'lowpass', 0.04); this.tone(66, 0.18, 'sine', 0.75, 36, 0.04); this.hiss(1900, 0.04, 0.12, 2, 'bandpass', 0.05); break;
       case 'claw': this.hiss(rand(2400, 3600), 0.014, 0.16, 3); this.hiss(rand(1800, 3000), 0.014, 0.12, 3, 'bandpass', 0.045); break;
       case 'growl': this.tone(95 * q, 0.38, 'sawtooth', 0.2, 210); this.hiss(900, 0.3, 0.1, 3, 'bandpass', 0, 2100); break;
+      case 'drip': { const f = rand(900, 1700); this.tone(f, 0.05, 'sine', 0.05, f * 1.6); this.hiss(f * 2, 0.02, 0.02, 2); break; }
       case 'splash': this.hiss(1100, 0.32, 0.5, 0.6, 'bandpass', 0, 420); for (let i = 0; i < 5; i++) this.tone(rand(500, 1100), 0.05, 'sine', 0.05, rand(900, 1500), rand(0.1, 0.45)); break;
     }
   }
@@ -71,9 +73,10 @@ export class Sound {
     }
   }
   frame(dt, P, C, G) {
-    this.P = P; if (!this.x) return; const n = this.x.currentTime, air = P.planet.index === 0 && G.alt < 260, to = (o, g, t = 0.4) => o.g.gain.setTargetAtTime(g, n, t), wet = P.planet.index === 0 && G.alt < -0.2, gust = 0.75 + 0.5 * Math.sin(n * 0.21) * Math.sin(n * 0.37 + 1) + 0.18 * Math.sin(n * 0.9);
-    to(this.wind, air && !wet ? (0.035 + Math.min(0.12, Math.max(0, G.alt) * 0.001)) * gust * 1.25 : 0, 0.5); to(this.under, wet ? 0.35 : 0, 0.15); if ((this.bus -= dt) <= 0) { this.bus = 1; this.woods = Math.min(1, C.trees ? C.trees() / 14 : 0); } to(this.leaves, air && !wet ? this.woods * 0.02 * gust * gust : 0, 0.6);
-    to(this.sea, air && !wet ? Math.max(0, 1 - Math.abs(G.ground) / 5) * (0.06 + 0.045 * Math.sin(n * 0.7) * Math.sin(n * 0.31)) : 0);
+    this.P = P; if (!this.x) return; const cave = this.cave = 1 - daylight(P.planet.depth(P.pos)), open = 1 - cave;
+    if (cave > 0.5 && Math.random() < dt * 0.45) this.play('drip'); const n = this.x.currentTime, air = P.planet.index === 0 && G.alt < 260, to = (o, g, t = 0.4) => o.g.gain.setTargetAtTime(g, n, t), wet = P.planet.index === 0 && G.alt < -0.2, gust = 0.75 + 0.5 * Math.sin(n * 0.21) * Math.sin(n * 0.37 + 1) + 0.18 * Math.sin(n * 0.9);
+    to(this.wind, air && !wet ? (0.035 + Math.min(0.12, Math.max(0, G.alt) * 0.001)) * gust * 1.25 * (0.12 + 0.88 * open) : 0, 0.5); to(this.under, wet ? 0.35 : 0, 0.15); if ((this.bus -= dt) <= 0) { this.bus = 1; this.woods = Math.min(1, C.trees ? C.trees() / 14 : 0); } to(this.leaves, air && !wet ? this.woods * 0.02 * gust * gust * open : 0, 0.6);
+    to(this.sea, air && !wet ? Math.max(0, 1 - Math.abs(G.ground) / 5) * (0.06 + 0.045 * Math.sin(n * 0.7) * Math.sin(n * 0.31)) * open : 0);
     const s = P.seat && P.seat.s, e = s ? s.kind === 'rocket' ? (s.burn || 0) * 0.9 : Math.min(0.35, 0.05 + s.vel.length() * 0.014) : 0; to(this.eng, e, 0.1); this.eng.l.frequency.setTargetAtTime(s ? 90 + s.vel.length() * (s.kind === 'rocket' ? 1 : 12) : 100, n, 0.1);
     if ((this.scan -= dt) <= 0) this.listen(C, n);
   }
@@ -90,5 +93,5 @@ export class Sound {
 export function surface(P, C, G) {
   if (P.planet.index === 0 && G.alt < 0.1 && G.ground < 0.05) return 'water';
   for (const s of P.on ? [P.on] : C.structs.values()) { if (s.pos.distanceTo(P.pos) > s.radius + 2) continue; s.toLocal(P.pos, L); const y = Math.round(L.y / H); if (Math.abs(L.y - y * H) > 0.7) continue; const p = s.slots.get(`f:${Math.round(L.x / S)},${y},${Math.round(L.z / S)}`); if (p) return p.m > 0 || p.t === 'rocketbase' || p.t === 'carbase' ? 'metal' : 'wood'; }
-  if (P.planet.index) return 'stone'; if (P.planet.sandy(P.pos)) return 'sand'; const c = P.planet.climate(P.planet.upAt(P.pos, v), G.ground); return c.cold > 0.6 ? 'snow' : c.dry > 0.7 ? 'sand' : 'grass';
+  if (P.planet.index || G.cave || P.planet.caveOf(P.pos)) return 'stone'; if (P.planet.sandy(P.pos)) return 'sand'; const c = P.planet.climate(P.planet.upAt(P.pos, v), G.ground); return c.cold > 0.6 ? 'snow' : c.dry > 0.7 ? 'sand' : 'grass';
 }

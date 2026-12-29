@@ -15,7 +15,14 @@ export function rock(g, seed, c, top, big = 1) {
   const from = g.c.length / 3; g.add(a, c); const m = new T.Color(top), b = new T.Color(c); for (let i = 0; i < P.count; i++) { const up = N.getY(i), y = P.getY(i) / big, w = Math.max(0, Math.min(1, (up - 0.55) * 3 + Math.sin(P.getX(i) * 6 + seed) * Math.sin(P.getZ(i) * 5) * 0.7)), dark = 0.72 + 0.28 * Math.min(1, Math.max(0, (y + 0.35) / 0.6)), j = (from + i) * 3; g.c[j] = (b.r + (m.r - b.r) * w) * dark; g.c[j + 1] = (b.g + (m.g - b.g) * w) * dark; g.c[j + 2] = (b.b + (m.b - b.b) * w) * dark; }
 }
 const crystal = (g, r, h, c, x, y, z, rx, rz) => { const a = new T.LatheGeometry([[r * 0.8, 0], [r, h * 0.5], [r * 0.9, h * 0.76], [r * 0.12, h]].map(p => new T.Vector2(...p)), 6).toNonIndexed(); a.computeVertexNormals(); g.add(a, c, x, y, z, rx, x * 9, rz); };
+// A stone spike grown up from a cave floor.
+export function spike(g) { const r = mulberry(17); for (const [x, z, h, w] of [[0, 0, 1.5, 0.34], [0.34, 0.12, 0.7, 0.22], [-0.22, 0.28, 0.42, 0.18]]) g.turn([[w * 1.5, -0.15], [w * 1.1, h * 0.12], [w * 0.8, h * 0.35], [w * 0.62, h * 0.5], [w * 0.5, h * 0.72], [w * 0.25, h * 0.93], [0.012, h]].map(([a, b]) => [a * (0.9 + r() * 0.2), b]), '#8d8478', x, 0, z, 0, 0, 0, g.lean ? 7 : 12); }
 export function ore(g, type) {
+  if (type === 'coal') { // a black seam breaking out of the rock in blocks
+    rock(g, 3, '#282523', '#35312d', 0.86); const r = mulberry(23), m = g.m.clone(), l = g.lean; g.lean = true;
+    for (let i = 0; i < (l ? 9 : 26); i++) { const a = i * 2.4 + r() * 0.5, e = 0.1 + r() * 1.05, d = 0.74 + r() * 0.08; g.sh = 0.7 + r() * 0.7; g.m.copy(m).multiply(new T.Matrix4().makeTranslation(Math.cos(a) * Math.cos(e) * d, Math.sin(e) * d * 0.85 + 0.06, Math.sin(a) * Math.cos(e) * d)).multiply(new T.Matrix4().makeRotationFromEuler(new T.Euler(r() * 6, r() * 6, r() * 6))); rock(g, i + 4, '#09090a', '#0e0e10', (l ? 0.2 : 0.13) + r() * 0.13); }
+    g.m.copy(m); g.lean = l; g.sh = 1; return;
+  }
   rock(g, { titan: 5, crystal: 8, ice: 12 }[type], { titan: '#55626d', crystal: '#4b4054', ice: '#7f98a3' }[type], { titan: '#6d7a84', crystal: '#5b4d66', ice: '#c9dde4' }[type], 0.92);
   const c = { titan: ['#c5d4dd', '#9fb2be', '#dfe9ee'], crystal: ['#d67bff', '#b04fe0', '#eab0ff'], ice: ['#e8fbff', '#bfe6f2', '#d6f3fa'] }[type]; for (let k = 0; k < 5; k++) { const a = k * TAU / 5 + 0.4, r = 0.42 + (k % 2) * 0.14; for (let i = 0; i < 4; i++) { const b = a + (i - 1.5) * 0.24, h = (0.62 - Math.abs(i - 1.4) * 0.14) * (type === 'titan' ? 0.62 : 1), t = 0.55 + (i % 2) * 0.22; crystal(g, 0.05 + (i * 3 % 4) * 0.014, h, c[(i + k) % 3], Math.cos(b) * r, 0.45 - (k % 2) * 0.12, Math.sin(b) * r, Math.sin(b) * t, -Math.cos(b) * t); } } crystal(g, 0.1, type === 'titan' ? 0.4 : 0.75, c[0], 0, 0.52, 0, 0.1, 0.08);
 }

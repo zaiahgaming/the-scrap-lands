@@ -1,6 +1,8 @@
 // Everything that is drawn: planets, sky, sea, plants, scrap, buildings, robots and effects.
 import * as T from 'three';
 import { faceToDir, UP } from '../shared/planet.js';
+import { caveGeo, caveMat, PATCH } from './caves.js';
+import { daylight } from '../shared/caves.js';
 import { mulberry, hashInts, Noise, smooth, clamp } from '../shared/noise.js';
 import { pieceLocal } from '../shared/structure.js';
 import { S, PIECES, LINKS, CROPS } from '../shared/data.js';
@@ -42,7 +44,7 @@ export class View {
     this.scene = new T.Scene(); this.cam = new T.PerspectiveCamera(75, 1, 0.12, 30000); this.scene.fog = new T.FogExp2('#a8bccb', 0.004); this.scene.add(this.cam);
     this.sun = new T.DirectionalLight('#fff1dc', 3); this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); Object.assign(this.sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 260 }); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     this.hemi = new T.HemisphereLight('#bcd2e6', '#6b5b48', 1); this.scene.add(this.sun, this.sun.target, this.hemi);
-    this.lights = Array.from({ length: 4 }, () => { const l = new T.PointLight('#ffc988', 0, 17, 1.6); this.scene.add(l); return l; }); this.handLamp = new T.SpotLight('#fff0cc', 0, 45, 0.55, 0.5, 1.1); this.cam.add(this.handLamp, this.handLamp.target); this.handLamp.target.position.set(0, -0.1, -5);
+    this.lights = Array.from({ length: 4 }, () => { const l = new T.PointLight('#ffc988', 0, 17, 1.6); this.scene.add(l); return l; }); this.handLamp = new T.SpotLight('#fff0cc', 0, 45, 0.7, 0.85, 0.9); this.cam.add(this.handLamp, this.handLamp.target); this.handLamp.target.position.set(0, -0.1, -5);
     this.grain = noiseTex(); this.mats(); this.sky();
     this.structs = new Map(); this.bots = new Map(); this.people = new Map(); this.drops = new Map(); this.links = new Map(); this.geos = {}; this.pools = new Map(); this.grass = new Map(); this.bits = []; this.tracers = []; this.falling = [];
     this.floraAt = new T.Vector3(1e9, 0, 0); this.near = []; this.dirty = true; this.resize(); addEventListener('resize', () => this.resize());
@@ -51,7 +53,7 @@ export class View {
     this.ghost = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ color: '#7fe08a', transparent: true, opacity: 0.42, depthWrite: false })); this.ghost.visible = false; this.scene.add(this.ghost);
   }
   setPlanets(planets) { this.planets = planets; this.trees = planets.map(p => { const t = { p, roots: [0, 1, 2, 3, 4, 5].map(f => ({ f, x: 0, y: 0, d: 0 })), group: new T.Group() }; this.scene.add(t.group); return t; }); this.makeSea(planets[0]); this.queue = []; }
-  quality(k) { if (this.q !== k) for (const o of this.structs.values()) o.rev = -1; this.q = k; if (this.ground) { const f = k === 'low' ? 0 : k === 'high' ? 2 : 1; if (this.ground.defines.FINE !== f) { this.ground.defines.FINE = f; this.ground.needsUpdate = true; } } this.r.setPixelRatio(Math.min(devicePixelRatio, k === 'low' ? 0.7 : k === 'high' ? 2 : 1.25)); this.sun.castShadow = k !== 'low'; this.far = k === 'low' ? 90 : k === 'high' ? 190 : 140; this.dirty = true; this.resize(); }
+  quality(k) { if (this.q !== k) for (const o of this.structs.values()) o.rev = -1; this.q = k; if (this.ground) { const f = k === 'low' ? 0 : k === 'high' ? 2 : 1; for (const m of [this.ground, this.rock]) if (m.defines.FINE !== f) { m.defines.FINE = f; m.needsUpdate = true; } } this.r.setPixelRatio(Math.min(devicePixelRatio, k === 'low' ? 0.7 : k === 'high' ? 2 : 1.25)); this.sun.castShadow = k !== 'low'; this.far = k === 'low' ? 90 : k === 'high' ? 190 : 140; this.dirty = true; this.resize(); }
   resize() { this.r.setSize(innerWidth, innerHeight, false); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
 
   // Adds grain, bump and material detail, so flat colour reads as worn wood, scuffed metal, chipped paint or stone blocks.
@@ -85,7 +87,7 @@ export class View {
     this.mat = this.grit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.12 })); this.handMat = this.grit(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.08 }), false, 5);
     this.leafMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: T.DoubleSide, map: leafTex(), alphaTest: 0.36 }); this.leafMat.userData.wind = true; this.grit(this.leafMat);
     this.bigMat = this.leafMat.clone(); this.bigMat.userData = { wind: true, still: true }; this.grit(this.bigMat); // giants: leaves stir, the trunk stands still under a treehouse
-    this.ground = soilMat(this.soil = soilTex(this.grain), this.grain);
+    this.ground = soilMat(this.soil = soilTex(this.grain), this.grain); this.rock = caveMat(this.soil, this.grain, this.dark = { value: new T.Vector3(1, 1, 0.42) });
     this.glass = new T.MeshStandardMaterial({ color: '#a9d3df', transparent: true, opacity: 0.28, roughness: 0.08, metalness: 0.4, side: T.DoubleSide, depthWrite: false });
     this.reach_ = { value: 42 }; this.grassMat = new T.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, side: T.DoubleSide }); this.grassMat.onBeforeCompile = s => { s.uniforms.time = time; s.uniforms.reach = this.reach_; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float time, reach;').replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.x += sin(time * 1.8 + instanceMatrix[3].x + instanceMatrix[3].z) * position.y * position.y * 0.35; transformed *= 1.0 - smoothstep(reach * 0.62, reach, length((modelViewMatrix * instanceMatrix[3]).xyz));').replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;'); };
   }
@@ -133,18 +135,20 @@ export class View {
       const k = (j + 1) * W + i + 1, g = a => P[k * 3 + a]; const ex = (a, b2) => v.set(P[a * 3] - P[b2 * 3], P[a * 3 + 1] - P[b2 * 3 + 1], P[a * 3 + 2] - P[b2 * 3 + 2]);
       A.copy(ex(k + 1, k - 1)); B.copy(ex(k + W, k - W)); u.crossVectors(A, B).normalize(); d.set(g(0) - p.center.x, g(1) - p.center.y, g(2) - p.center.z).normalize(); if (u.dot(d) < 0) u.negate();
       pos[o * 3] = g(0) - org.x - d.x * drop; pos[o * 3 + 1] = g(1) - org.y - d.y * drop; pos[o * 3 + 2] = g(2) - org.z - d.z * drop; nor[o * 3] = u.x; nor[o * 3 + 1] = u.y; nor[o * 3 + 2] = u.z;
-      tp[o * 3] = g(0) - bx; tp[o * 3 + 1] = g(1) - by; tp[o * 3 + 2] = g(2) - bz; const sk = dug ? p.sunk(d.x, d.y, d.z) : 0; tint(p, d, hs[k] + sk, u.dot(d), cl, C); if (sk > 0.02) freshSoil(C, sk); col[o * 3] = C[0]; col[o * 3 + 1] = C[1]; col[o * 3 + 2] = C[2]; gk[o * 4] = C[3]; gk[o * 4 + 1] = C[4]; gk[o * 4 + 2] = C[5]; gk[o * 4 + 3] = C[6]; return o++;
+      tp[o * 3] = g(0) - bx; tp[o * 3 + 1] = g(1) - by; tp[o * 3 + 2] = g(2) - bz; const sk = (dug ? p.sunk(d.x, d.y, d.z) : 0) + p.cut(d); tint(p, d, hs[k] + sk, u.dot(d), cl, C); const soil = p.index && dug ? p.sunk(d.x, d.y, d.z) : p.index ? 0 : sk; if (soil > 0.02) freshSoil(C, soil); col[o * 3] = C[0]; col[o * 3 + 1] = C[1]; col[o * 3 + 2] = C[2]; gk[o * 4] = C[3]; gk[o * 4 + 1] = C[4]; gk[o * 4 + 2] = C[5]; gk[o * 4 + 3] = C[6]; return o++;
     };
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) put(i, j, 0);
-    const M = N + 1; let flip = null; const tri = (a, b, c2) => { if (flip === null) { A.fromArray(pos, a * 3); B.fromArray(pos, b * 3).sub(A); v.fromArray(pos, c2 * 3).sub(A); flip = B.cross(v).dot(c) < 0; } flip ? idx.push(a, c2, b) : idx.push(a, b, c2); };
+    // Triangles across a cave mouth are left out. The cave draws that ground itself.
+    const M = N + 1, hole = size * 2 / N < 5 ? this.mouths(p, org, size) : [], side = hole.map(cv => { const l = {}, a = new Float32Array(cnt * 3), Z = PATCH(cv) - 0.7; for (let k = 0; k < M * M; k++) { cv.local(d.set(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]).add(org).sub(p.center).normalize(), l); a[k * 3] = l.x - cv.tm; a[k * 3 + 1] = Math.abs(l.z) - cv.w - 1.45; a[k * 3 + 2] = Math.max(Math.abs(l.x - cv.tm) - 5.3, Math.abs(l.z) - Z); } return a; }), cutBy = (...v3) => side.some(a => v3.every(k => a[k * 3 + 2] < 0) || v3.some(k => a[k * 3] <= 0) && v3.some(k => a[k * 3] > 0) && v3.some(k => a[k * 3 + 1] < 0));
+    let flip = null; const tri = (a, b, c2) => { if (flip === null) { A.fromArray(pos, a * 3); B.fromArray(pos, b * 3).sub(A); v.fromArray(pos, c2 * 3).sub(A); flip = B.cross(v).dot(c) < 0; } if (side.length && cutBy(a, b, c2)) return; flip ? idx.push(a, c2, b) : idx.push(a, b, c2); };
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * M + i; tri(a, a + 1, a + M); tri(a + 1, a + M + 1, a + M); }
-    const drop = Math.max(0.6, size * 0.03); const edge = f => { const s0 = o; for (let i = 0; i <= N; i++) put(...f(i), drop); for (let i = 0; i < N; i++) { const [a, b] = f(i), [e, g2] = f(i + 1), k = b * M + a, l = g2 * M + e; idx.push(k, l, s0 + i, l, s0 + i + 1, s0 + i, k, s0 + i, l, l, s0 + i, s0 + i + 1); } };
+    const drop = Math.max(0.6, size * 0.03); const edge = f => { const s0 = o; for (let i = 0; i <= N; i++) put(...f(i), drop); for (let i = 0; i < N; i++) { const [a, b] = f(i), [e, g2] = f(i + 1), k = b * M + a, l = g2 * M + e; if (side.length && cutBy(k, l)) continue; idx.push(k, l, s0 + i, l, s0 + i + 1, s0 + i, k, s0 + i, l, l, s0 + i, s0 + i + 1); } };
     edge(i => [i, 0]); edge(i => [i, N]); edge(i => [0, i]); edge(i => [N, i]);
     const g = new T.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col], ['tp', tp]]) g.setAttribute(k, new T.BufferAttribute(a, 3)); g.setAttribute('gk', new T.BufferAttribute(gk, 4)); g.setIndex(idx); g.computeBoundingSphere();
     if (n.mesh) { t.group.remove(n.mesh); n.mesh.geometry.dispose(); } n.stale = false; const mesh = new T.Mesh(g, this.ground); mesh.position.copy(org); mesh.receiveShadow = true; mesh.visible = false; t.group.add(mesh); n.mesh = mesh; n.org = org; n.size = size;
   }
   // All the ground around a place at once, for arriving somewhere. About 70 ms.
-  arrive(at) { for (let i = 0; i < 80; i++) { this.terrain(at); if (!this.building) break; } }
+  arrive(at) { const p = this.planets.find(q => at.distanceTo(q.center) < q.R + 300); if (p) for (let i = 0; i < 2; i++) this.caverns(p, at); for (let i = 0; i < 80; i++) { this.terrain(at); if (!this.building) break; } }
   // A slow computer draws few frames, so it builds more ground in each.
   terrain(cam, dt = 0) {
     let left = Math.min(16, Math.max(5, Math.round(dt * 200))); this.building = false;
@@ -153,7 +157,7 @@ export class View {
       const seen = [];
       const vis = n => {
         if (!n.mesh) { if (left-- <= 0 && n.d > 0) { this.building = true; return false; } this.chunk(t, n); } n.used = time.value;
-        const d = n.org.distanceTo(cam); let split = d < n.size * 1.75 && (n.d < maxD || n.d < maxD + 2 && this.dugIn(p, n));
+        const d = n.org.distanceTo(cam); let split = d < n.size * 1.75 && (n.d < maxD || n.d < maxD + 2 && (this.dugIn(p, n) || d < 40 && this.mouths(p, n.org, n.size * 0.8).length));
         if (split) { n.kids ||= [0, 1, 2, 3].map(k => ({ f: n.f, d: n.d + 1, x: n.x * 2 + (k & 1), y: n.y * 2 + (k >> 1) })); let ok = true; for (const k of n.kids) if (!k.mesh) { if (left-- > 0) this.chunk(t, k); else { ok = false; this.building = true; } } if (ok) { for (const k of n.kids) vis(k); return true; } }
         else if (n.kids && n.kids.every(k => !k.used || time.value - k.used > 12)) { const kill = k => { if (k.kids) k.kids.forEach(kill); if (k.mesh) { t.group.remove(k.mesh); k.mesh.geometry.dispose(); } }; n.kids.forEach(kill); n.kids = null; }
         if (n.stale) this.chunk(t, n); seen.push(n.mesh); return true;
@@ -162,22 +166,33 @@ export class View {
     }
   }
 
+  // Caves whose mouth is on this piece of ground.
+  mouths(p, at, size) { return p.caves().filter(c => c.mouth.distanceToSquared(at) < (size * 1.45 + 4) ** 2); }
+  // The caves close enough to see, one built at a time.
+  caverns(p, cam) {
+    this.cavesUp ||= new Map(); let made = false;
+    for (const c of p.caves()) { const d = c.mid.distanceTo(cam) - c.rad, up = this.cavesUp.get(c); if (up) { if (d > 330 || up.old && !made) { this.scene.remove(up.m); up.m.geometry.dispose(); this.cavesUp.delete(c); } else continue; } if (d > 250 || made) continue; made = true; const m = new T.Mesh(caveGeo(c, p, (pl, d2, h, flat, out) => { tint(pl, d2, h + pl.cut(d2), flat, {}, out); const s = pl.index ? 0 : pl.cut(d2); if (s > 0.02) freshSoil(out, s); }), this.rock); m.position.copy(c.mouth); m.receiveShadow = true; this.scene.add(m); this.cavesUp.set(c, { m, p }); }
+    for (const [c, up] of this.cavesUp) if (up.p !== p) { this.scene.remove(up.m); up.m.geometry.dispose(); this.cavesUp.delete(c); }
+  }
+
   // Ground with holes in it is drawn finer.
   dugIn(p, n) { if (n.digRev !== p.digRev) { n.digRev = p.digRev; n.dug = false; const r = n.size * 0.75 + 2.5; for (const o of p.digs.values()) if (v.set(o.x, o.y, o.z).multiplyScalar(p.R).add(p.center).distanceTo(n.org) < r + Math.abs(n.org.distanceTo(p.center) - p.R)) { n.dug = true; break; } } return n.dug; }
   // The ground changed here: redraw the pieces that show it, and the grass and loose things on it.
   dug(planet, at) {
     const mark = n => { if (n.org && n.org.distanceTo(at) > n.size * 0.75 + 3) return; if (n.mesh) n.stale = true; if (n.kids) n.kids.forEach(mark); }; for (const t of this.trees) if (t.p === planet) t.roots.forEach(mark);
     for (const [f, i, j] of planet.cellsNear(at, 3)) this.grass.delete(`${f},${i},${j}`); this.dirty = true;
+    if (this.cavesUp) for (const [c, up] of this.cavesUp) if (up.p === planet && c.mouth.distanceTo(at) < PATCH(c) + 8) up.old = true; // a cave draws the ground at its own mouth
   }
 
   // ---------- Things lying about ----------
   pool(key, geo, mat, n) { let p = this.pools.get(key); if (!p || p.instanceMatrix.count < n) { if (p) { this.scene.remove(p); p.dispose(); } p = new T.InstancedMesh(geo, mat, Math.max(32, Math.ceil(n * 1.5))); p.castShadow = p.receiveShadow = true; p.frustumCulled = false; this.scene.add(p); this.pools.set(key, p); } return p; }
   flora(pos, planet) {
-    if (!this.dirty && this.floraAt.distanceToSquared(pos) < 64) return; this.dirty = false; this.floraAt.copy(pos); this.near = []; const by = new Map(), floors = this.floors(pos, this.far), kinds = ['rock', 'ore', 'wreck', 'scrap'];
+    if (!this.dirty && this.floraAt.distanceToSquared(pos) < (this.deep > 0 ? 5 : 64)) return; this.dirty = false; this.floraAt.copy(pos); this.near = []; const by = new Map(), floors = this.floors(pos, this.far), kinds = ['rock', 'ore', 'wreck', 'scrap'];
+    const { y: sky, z: least } = this.dark.value, glow = k => least + (sky - least) * k;
     for (const p of this.pools.values()) p.count = 0; if (planet.groundAt(pos).clear > 260) return;
     if (planet.sea) for (const it of planet.giants()) { if (this.C.gone.has(it.id)) continue; const d = v.copy(pos).sub(it.pos).addScaledVector(it.dir, -v.dot(it.dir)).length(); if (d > 480) continue; if (d < 30) this.near.push(it); const k = `tree:giant:${shapeOf(it)}${d > (this.q === 'low' ? 45 : 85) ? ':far' : ''}`; let l = by.get(k); if (!l) by.set(k, l = []); l.push(it); }
-    planet.eachNear(pos, this.far, it => { if (it.type === 'giant' || this.C.gone.has(it.id)) return; const d = it.pos.distanceTo(pos), big = ['tree', 'wreck', 'rock', 'ore'].includes(it.kind); if (d > (big ? this.far : 65)) return; if (!big && this.floored(floors, it.pos)) return; if (d < 22) this.near.push(it); const tree = it.kind === 'tree', far = tree ? d > (this.q === 'low' ? 14 : 44) : kinds.includes(it.kind) && (d > 38 || this.q === 'low'), k = `${it.kind}:${it.type}:${tree ? shapeOf(it) : ''}${far ? ':far' : ''}`; let l = by.get(k); if (!l) by.set(k, l = []); l.push(it); });
-    for (const [k, l] of by) { const [kind, type, form, far] = k.split(':'); this.geos[k] ||= natural(kind, kind === 'rock' ? +type : type, !!far, +form); const p = this.pool(k, this.geos[k], type === 'giant' ? this.bigMat : kind === 'tree' || kind === 'bush' || type === 'fern' ? this.leafMat : this.mat, l.length); l.forEach((it, i) => { it.q_ ||= planet.orient(it); p.setMatrixAt(i, m4.compose(it.pos, it.q_, v.setScalar(it.scale))); }); p.count = l.length; if (far) p.castShadow = false; p.instanceMatrix.needsUpdate = true; }
+    planet.eachNear(pos, this.far, it => { if (it.type === 'giant' || this.C.gone.has(it.id)) return; const d = it.pos.distanceTo(pos), big = ['tree', 'wreck', 'rock', 'ore'].includes(it.kind); if (d > (big ? this.far : 65)) return; if (!big && this.floored(floors, it.pos)) return; if (d < 22) this.near.push(it); const tree = it.kind === 'tree', far = !it.cave && tree ? d > (this.q === 'low' ? 14 : 44) : kinds.includes(it.kind) && (d > 38 || this.q === 'low'), k = `${it.kind}:${it.type}:${tree ? shapeOf(it) : ''}:${far ? 'far' : ''}${it.cave ? ':cave' : ''}`; let l = by.get(k); if (!l) by.set(k, l = []); l.push(it); });
+    for (const [k, l] of by) { const [kind, type, form, far, dim] = k.split(':'); this.geos[k] ||= natural(kind, kind === 'rock' ? +type : type, !!far, +form); const p = this.pool(k, this.geos[k], type === 'giant' ? this.bigMat : kind === 'tree' || kind === 'bush' || type === 'fern' ? this.leafMat : this.mat, l.length); l.forEach((it, i) => { it.q_ ||= planet.orient(it); p.setMatrixAt(i, m4.compose(it.pos, it.q_, v.setScalar(it.scale))); if (dim) p.setColorAt(i, v2c.setScalar(Math.min(1, glow(daylight(it.deep)) / glow(this.dark.value.x)))); }); if (dim) p.instanceColor.needsUpdate = true; p.count = l.length; if (far) p.castShadow = false; p.instanceMatrix.needsUpdate = true; }
     if (planet.index === 0 && this.q !== 'low') this.turf(pos, planet);
   }
   // Nothing small grows up through a floor.
@@ -187,7 +202,7 @@ export class View {
     this.blade ||= [tuft(9, 3), tuft(5, 1, 1.9), bloom()];
     const floors = this.floors(pos, 60);
     const list = [], d = new T.Vector3(), cl = {}, c = new T.Color(), cells = planet.cellsNear(pos, this.q === 'high' ? 42 : 30);
-    for (const [f, i, j] of cells) { const k = `${f},${i},${j}`; let g = this.grass.get(k); if (!g) { g = []; const rnd = mulberry(hashInts(planet.seed, f * 7 + 1, i, j)), n = planet.cellsPerEdge; for (let a = 0; a < 230; a++) { faceToDir(f, (i + rnd()) / n * 2 - 1, (j + rnd()) / n * 2 - 1, d); const h = planet.hDir(d), r = rnd(), r2 = rnd(); if (h < 2.6 || h > 42 || planet.pits.size && planet.sunk(d.x, d.y, d.z) > 0.04) continue; planet.climate(d, h, cl); if (r < cl.dry * 0.75 + cl.cold) continue; q.setFromUnitVectors(UP, d).multiply(new T.Quaternion().setFromAxisAngle(UP, r2 * 6.3)); tint(planet, d, h, 1, cl, CT); g.push([new T.Matrix4().compose(planet.pointOn(d, -0.02, new T.Vector3()), q, v.setScalar(0.7 + r2 * 0.9)), CT[0] * 1.35, CT[1] * 1.45, CT[2] * 1.2]); if (r2 > 0.975) g.at(-1).splice(1, 4, ...[[0.9, 0.88, 0.8], [0.9, 0.7, 0.12], [0.5, 0.36, 0.78]][Math.floor(r2 * 4000) % 3], 1); } this.grass.set(k, g); } for (const x of g) { if (floors.length) { const e = x[0].elements; if (this.floored(floors, v.set(e[12], e[13], e[14]))) continue; } list.push(x); } }
+    for (const [f, i, j] of cells) { const k = `${f},${i},${j}`; let g = this.grass.get(k); if (!g) { g = []; const rnd = mulberry(hashInts(planet.seed, f * 7 + 1, i, j)), n = planet.cellsPerEdge; for (let a = 0; a < 230; a++) { faceToDir(f, (i + rnd()) / n * 2 - 1, (j + rnd()) / n * 2 - 1, d); const h = planet.hDir(d), r = rnd(), r2 = rnd(); if (h < 2.6 || h > 42 || planet.cut(d) > 0.04 || planet.pits.size && planet.sunk(d.x, d.y, d.z) > 0.04) continue; planet.climate(d, h, cl); if (r < cl.dry * 0.75 + cl.cold) continue; q.setFromUnitVectors(UP, d).multiply(new T.Quaternion().setFromAxisAngle(UP, r2 * 6.3)); tint(planet, d, h, 1, cl, CT); g.push([new T.Matrix4().compose(planet.pointOn(d, -0.02, new T.Vector3()), q, v.setScalar(0.7 + r2 * 0.9)), CT[0] * 1.35, CT[1] * 1.45, CT[2] * 1.2]); if (r2 > 0.975) g.at(-1).splice(1, 4, ...[[0.9, 0.88, 0.8], [0.9, 0.7, 0.12], [0.5, 0.36, 0.78]][Math.floor(r2 * 4000) % 3], 1); } this.grass.set(k, g); } for (const x of g) { if (floors.length) { const e = x[0].elements; if (this.floored(floors, v.set(e[12], e[13], e[14]))) continue; } list.push(x); } }
     if (this.grass.size > 400) this.grass.clear(); this.reach_.value = this.q === 'high' ? 42 : 30;
     // Close tufts have curved blades, far ones are plain, and a few are flowers.
     const sets = [[], [], []]; for (const x of list) { v.setFromMatrixPosition(x[0]); sets[x[4] ? 2 : v.distanceToSquared(pos) < 400 ? 0 : 1].push(x); }
@@ -272,20 +287,22 @@ export class View {
     this.hand.visible = !st.hide && !!item; const run = this.run;
     this.hand.position.set((gun ? 0.17 : 0.24) + x + Math.cos(b) * amp * (2 + run * 2) - this.sway.x * 0.03 - run * (gun ? 0.05 : 0.02), -0.25 - (1 - up) * 0.42 + y + tilt * 0.03 - Math.abs(Math.sin(b)) * amp * 2.4 + Math.sin(time.value * 1.6) * 0.003 + this.sway.y * 0.03 + this.fall * 0.025 + (st.dip || 0) * 0.7 - run * 0.03, -0.42 + z + this.kick * 0.075);
     this.hand.rotation.set(rx + (gun ? 0.02 : -0.12) + this.kick * 0.1 + tilt * 0.22 - (1 - up) * 0.7 - run * (gun ? 0.25 : 0.3) + (st.dip || 0) * 1.5, ry + (gun ? 0.03 : 0.22) - this.sway.x * 0.12 + run * (gun ? 0.55 : 0.1), rz + (gun ? 0 : 0.1) + tilt * -0.45 + Math.cos(b) * amp * 3, 'YXZ');
-    this.handLamp.intensity = item === 'lamp_hand' ? 60 : 0;
+    this.handLamp.intensity = item === 'lamp_hand' ? 32 : 0;
   }
   showGhost(g) { if (!g) { this.ghost.visible = false; return; } const k = `${g.t}|${g.m}`; if (this.ghostKey !== k) { this.ghostKey = k; const b = new Geo(); pieceModel(b, { t: g.t, m: g.m, x: 0, y: 0, z: 0 }); this.ghost.geometry.dispose(); this.ghost.geometry = b.done(); } this.ghost.visible = true; this.ghost.position.copy(g.pos); this.ghost.quaternion.copy(g.quat); this.ghost.material.color.set(g.err ? '#ff6a55' : '#7fe08a'); }
 
   frame(dt, st) { // st: {planet, up, t, head: under water}
     this.dt = dt; time.value += dt; const p = st.planet, cam = this.cam.position, alt = cam.distanceTo(p.center) - p.R, air = p.index === 0 ? clamp(1 - (alt - 60) / 420, 0, 1) : 0; p.sunDir(st.t, this.skyU.sun.value); const sun = this.skyU.sun.value, up = p.upAt(cam, u.clone()), day = up.dot(sun);
     this.skyU.up.value.copy(up); this.skyU.air.value = air; this.skyU.day.value = day; this.skyMesh.position.copy(cam); const dk = smooth(-0.14, 0.2, day), space = 1 - air; const f = this.scene.fog, under = p.sea && alt < -0.02;
+    this.deep = p.depth(cam); const D = this.dark.value.x = daylight(this.deep);
     f.color.setRGB(0.02, 0.03, 0.055).lerp(v2c.setRGB(0.5, 0.63, 0.74), dk).lerp(v2c.setRGB(0.85, 0.42, 0.2), Math.exp(-((day * 5) ** 2)) * 0.45); f.density = air * 0.0042; if (p.index === 1) { f.color.setRGB(0, 0, 0); f.density = 0; } if (under) { f.color.setRGB(0.008, 0.075, 0.1).multiplyScalar(0.3 + dk); f.density = 0.055; }
-    this.skyMesh.visible = !under; this.r.setClearColor(f.color); this.seaU.fogc.value.copy(f.color); this.seaU.fogd.value = f.density; this.seaU.sky.value.copy(f.color).multiplyScalar(0.8);
+    f.color.multiplyScalar(D); this.skyMesh.visible = !under; this.r.setClearColor(f.color); this.seaU.fogc.value.copy(f.color); this.seaU.fogd.value = f.density; this.seaU.sky.value.copy(f.color).multiplyScalar(0.8);
     const lit = alt > 500 ? 1 : p.index === 0 && air > 0 ? smooth(-0.06, 0.16, day) : day > -0.05 ? 1 : 0; this.sun.intensity = Math.max(lit * 3.1, 0) + (1 - lit) * 0.0; this.sun.color.setRGB(1, 0.62 + 0.33 * smooth(0, 0.35, day), 0.35 + 0.52 * smooth(0, 0.4, day)); this.hemi.position.copy(up); this.hemi.intensity = 1.15 * (1 - dk) + 0.32 + dk * (0.85 * air + 0.12) + space * 0.12; this.hemi.color.setRGB(0.45, 0.58, 0.85).lerp(v2c.setRGB(0.74, 0.84, 0.95), dk);
+    { const A = this.dark.value; A.y = Math.max(A.z, this.hemi.intensity); this.sun.intensity *= D; this.hemi.intensity = A.z + (A.y - A.z) * D; this.hemi.color.lerp(v2c.setRGB(0.72, 0.68, 0.62), 1 - D); }
     this.glint.gUp.value.copy(up).transformDirection(this.cam.matrixWorldInverse); this.glint.gSky.value.copy(this.hemi.color).lerp(v2c.setScalar(0.62), 0.65).multiplyScalar(this.hemi.intensity * 0.55 + this.sun.intensity * 0.09); this.glint.gLand.value.copy(this.hemi.groundColor).multiplyScalar(this.hemi.intensity * 0.3 + this.sun.intensity * 0.04);
     v.copy(cam); const snap = 2; v.set(Math.round(v.x / snap) * snap, Math.round(v.y / snap) * snap, Math.round(v.z / snap) * snap); this.sun.target.position.copy(v); this.sun.position.copy(v).addScaledVector(sun, 130); this.sun.visible = this.sun.intensity > 0.01;
-    this.terrain(cam, dt); this.flora(cam, p); this.effects(dt); this.fallTrees(dt); this.wrecks(dt);
-    const lamps = [], dim = 1 - 0.85 * Math.max(0, Math.min(1, (this.skyU.day.value + 0.1) / 0.35)); for (const o of this.structs.values()) if (o.lit) for (const [lp, k, c] of o.lit) { v.copy(lp).applyQuaternion(o.g.quaternion).add(o.g.position); lamps.push([v.distanceToSquared(cam), v.clone(), k, c]); } lamps.sort((a, b) => a[0] - b[0]); this.lights.forEach((l, i) => { const x = lamps[i]; l.intensity = x && x[0] < 3600 ? x[2] * dim * (0.93 + Math.sin(time.value * 11 + i) * 0.07) : 0; if (x) { l.position.copy(x[1]); l.color.set(x[3]); } }); halo.opacity = 0.1 + 0.6 * dim; softHalo.opacity = 0.08 + 0.4 * dim; fireHalo.opacity = lampHalo.opacity = 0.08 + 0.42 * dim;
+    this.terrain(cam, dt); if (alt < 500) this.caverns(p, cam); this.flora(cam, p); this.effects(dt); this.fallTrees(dt); this.wrecks(dt);
+    const lamps = [], dim = 1 - 0.85 * D * Math.max(0, Math.min(1, (this.skyU.day.value + 0.1) / 0.35)); for (const o of this.structs.values()) if (o.lit) for (const [lp, k, c] of o.lit) { v.copy(lp).applyQuaternion(o.g.quaternion).add(o.g.position); lamps.push([v.distanceToSquared(cam), v.clone(), k, c]); } lamps.sort((a, b) => a[0] - b[0]); this.lights.forEach((l, i) => { const x = lamps[i]; l.intensity = x && x[0] < 3600 ? x[2] * dim * (0.93 + Math.sin(time.value * 11 + i) * 0.07) : 0; if (x) { l.position.copy(x[1]); l.color.set(x[3]); } }); halo.opacity = 0.1 + 0.6 * dim; softHalo.opacity = 0.08 + 0.4 * dim; fireHalo.opacity = lampHalo.opacity = 0.08 + 0.42 * dim;
     this.r.render(this.scene, this.cam);
   }
 }

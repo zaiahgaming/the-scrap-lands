@@ -8,6 +8,17 @@ const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"
 
 const ISSUES = 'https://github.com/zaiahgaming/the-scrap-lands/issues/new';
 
+// Change only what is different, so a button that is being clicked is never swapped for a new one.
+function patch(a, b) {
+  for (let i = 0; i < b.childNodes.length;) {
+    const o = a.childNodes[i], n = b.childNodes[i]; if (!o) { a.append(n.cloneNode(true)); i++; continue; } i++; if (o.isEqualNode(n)) continue;
+    if (o.nodeName !== n.nodeName || /^(INPUT|SELECT|TEXTAREA)$/.test(o.nodeName)) { o.replaceWith(n.cloneNode(true)); continue; }
+    if (o.nodeType !== 1) { o.data = n.data; continue; }
+    for (const { name } of [...o.attributes]) if (!n.hasAttribute(name)) o.removeAttribute(name); for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+    patch(o, n);
+  }
+  while (a.childNodes.length > b.childNodes.length) a.lastChild.remove();
+}
 export class UI {
   constructor(C, api) {
     this.C = C; this.api = api; this.open = null; this.sel = null; this.el = $('panel'); this.cat = 'base'; this.x = null;
@@ -36,7 +47,7 @@ export class UI {
   refresh() { const C = this.C; $('hot').innerHTML = C.me.inv.slice(0, 8).map((s, i) => this.slot(s, 'hud', i, i === C.hot)).join(''); const hs = C.me.inv[C.hot]; $('hotname').textContent = hs ? ITEMS[hs.i].n : ''; if (this.open && this.open !== 'prog' && !this.paused) this.draw(); }
   draw() {
     if (!this.open) return; const f = document.activeElement, top = this.el.scrollTop; if (f && this.el.contains(f) && /INPUT|SELECT/.test(f.tagName)) return;
-    const h = this[`v_${this.open}`](); if (h === this.last && this.lastOpen === this.open) return; this.last = h; this.lastOpen = this.open; this.el.innerHTML = h; this.el.scrollTop = top;
+    const h = this[`v_${this.open}`](); if (h === this.last && this.lastOpen === this.open) return; const same = this.lastOpen === this.open; this.last = h; this.lastOpen = this.open; if (same) { const t = document.createElement('div'); t.innerHTML = h; patch(this.el, t); } else this.el.innerHTML = h; this.el.scrollTop = top;
   }
   bagHtml() { const m = this.C.me; return `<div class="inv">${m.inv.map((s, i) => this.slot(s, 'me', i, i === this.C.hot)).join('')}</div><p class="k">Drag things to move them, or outside this window to drop them. The first row is your hotbar.${this.x && this.x.inv ? ' Right-click sends a stack across.' : ''}</p><div class="row"><button data-a="useSel">Use or wear</button><button data-a="half">Move half</button><button data-a="dropSel">Drop</button>${m.suit ? '<button data-a="unsuit">Take off suit</button>' : ''}</div>`; }
   craftHtml() { const C = this.C; return `<div class="list">${RECIPES.map((r, i) => [r, i]).sort((a, b) => !!b[0].top - !!a[0].top).map(([r, i]) => { const lock = r.tech && !C.tech.have.includes(r.tech), at = r.at === 'bench' ? 'Workbench. ' : r.at === 'fire' ? 'Campfire. ' : ''; return `<button data-a="craft|${i}" ${lock || !canPay(C.me.inv, r.cost) ? 'disabled' : ''}>${pic('item', r.out)}${esc(ITEMS[r.out].n)}${r.n > 1 ? ` × ${r.n}` : ''}<small>${lock ? `Needs ${TECH[r.tech].n}` : at + this.costHtml(r.cost)}</small></button>`; }).join('')}</div>`; }

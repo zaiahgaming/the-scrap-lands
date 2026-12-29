@@ -72,7 +72,7 @@ function sub(s, inp, env, dt) {
       w.comp = Math.max(-0.2, Math.min(0.3, comp)); const wet = planet.sea && gr.alt < -0.5;
       if (comp > -0.12) {
         s.grounded++;
-        if (!nrm) nrm = planet.normalAt(b.copy(p).sub(planet.center).normalize(), gn, 1.2);
+        if (!nrm) nrm = planet.slopeAt(p, gn, 1.2);
         vAt(p, v); const vn = v.dot(nrm), load = m / wn;
         let N = load * (9.8 + (comp) * 78 - vn * 9); if (N < 0) N = 0; N = Math.min(N, load * 70);
         f.copy(nrm).multiplyScalar(N);
@@ -133,6 +133,7 @@ function sub(s, inp, env, dt) {
     r.copy(com).sub(s.pos); s.quat.premultiply(dq).normalize(); b.copy(r).applyQuaternion(dq); s.pos.add(r).sub(b);
   }
   s.pos.addScaledVector(s.vel, dt);
+  if (near && planet.nearCave(s.pos)) walls(s, P, planet);
 
   // Other buildings and trees
   if (near && s.vel.lengthSq() > 0.01) {
@@ -144,6 +145,12 @@ function sub(s, inp, env, dt) {
       }
     }
   }
+}
+// The walls and roof of a cave stop a vehicle. One too wide for the way in stays outside.
+function walls(s, P, planet) {
+  const way = V(); let hits = 0, c = null; const n = V(), at = V(), all = V(), ns = [];
+  for (const ft of P.foot) for (const y of [0.4, 2]) { at.copy(ft); at.y += y; s.toWorld(at, at); const g = planet.groundAt(at, wrapped); if (!g.cave) continue; const cv = g.cave, was = at.clone(); if (!planet.keepIn(at, 0.1, n.set(0, 0, 0))) continue; c = cv; hits++; at.sub(was); if (at.lengthSq() > all.lengthSq()) all.copy(at); if (n.lengthSq()) { for (const o of ns) if (o.dot(n) < -0.3) way.copy(cv.X).negate(); ns.push(n.clone()); } }
+  if (!hits) return; if (way.lengthSq()) { ns.length = 0; ns.push(way.clone()); all.copy(way).multiplyScalar(0.12); } const was = s.pos.clone(); s.pos.add(all); bump(s, s.pos.clone(), s.pos.clone(), ns); if (all.dot(s.vel) < 0) { all.normalize(); s.vel.addScaledVector(all, -all.dot(s.vel)); }
 }
 const floorish = b2 => PIECES[b2.p.t].slot === 'floor' || PIECES[b2.p.t].slot === 'stairs';
 function bump(s, now, was, ns) {

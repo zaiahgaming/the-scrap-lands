@@ -34,7 +34,7 @@ Good to know: the world saves in your browser, so clearing site data deletes it,
 ## First ten minutes
 
 1. Press **E** on loose sticks, stones, ferns and scrap.
-2. **Tab**: craft a Hatchet, Pickaxe and Shovel. The shovel really lowers the ground (right-click fills it in again) and gives dirt, or sand on beaches and dry ground; melt sand in a Furnace for glass. Giant trees cannot be cut down: walk into one and hold W to climb, and start a treehouse with the Tree Platform.
+2. **Tab**: craft a Hatchet, Pickaxe and Shovel. The shovel really lowers the ground (right-click fills it in again) and gives dirt, or sand on beaches and dry ground; melt sand in a Furnace for glass. Giant trees cannot be cut down: walk into one and hold W to climb, and start a treehouse with the Tree Platform. Caves run under the hills on both planets, with coal and ore inside. They are dark, so bring a Hand Lamp or build a Campfire; a few have a sentry robot at the far end.
 3. Hold the hammer, **right-click** to open the building menu, pick Foundation, left-click to place it.
 4. Build a Campfire (cooks, boils water) and a Workbench.
 5. Build a Furnace to turn scrap into metal bars, then a Tech Station to unlock metal walls, power, engines, robots and rockets.
@@ -45,7 +45,7 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 ## What is not done
 
 - **No public server list.** Friends need the host's address.
-- **It does not look realistic yet.** Everything you see is a model made in code, with wood, metal, paint and stone surfaces. It is detailed, but it is not photographic. Digging stops at solid rock about 3 metres down, so there are pits and trenches but no tunnels.
+- **It does not look realistic yet.** Everything you see is a model made in code, with wood, metal, paint and stone surfaces. It is detailed, but it is not photographic. Digging stops at solid rock about 3 metres down, so you can dig pits and trenches but not your own tunnels. The caves are part of the world and cannot be dug wider.
 - **Balance is only partly tested.** `node test/raids.mjs` fights the night raid at ten typical bases with a stand-in player, and raid sizes are set from that. A script has played the opening (gather, craft, chop) with real keys. Costs and hunger are still a guess. Nobody has played through to the second planet from nothing.
 - **30 players** passed an automated load test on one machine (steady updates, about 50 KB/s each). It has not been tried with 30 people.
 - Robots steer around things simply and can get stuck.
@@ -59,6 +59,6 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 | `shared/` | The whole simulation. Runs in the browser for single-player and in Node for multiplayer |
 | `client/` | Drawing, input, panels, sound |
 | `server/` | Hosts a shared world |
-| `test/` | `npm test` for the rules; `test/first.mjs`, `test/opening.mjs`, `test/dig.mjs`, `test/pit.mjs`, `test/giant.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load`; `test/raids.mjs` measures how hard raids are |
+| `test/` | `npm test` for the rules; `test/first.mjs`, `test/opening.mjs`, `test/dig.mjs`, `test/pit.mjs`, `test/giant.mjs`, `test/caves.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load`; `test/raids.mjs` measures how hard raids are |
 
 Uses [three.js](https://threejs.org) (MIT, in `vendor/`) and [ws](https://github.com/websockets/ws).

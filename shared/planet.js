@@ -1,6 +1,7 @@
 // The two round, generated planets: terrain height, climate and where things lie.
 import { Vector3, Quaternion } from '../vendor/three.core.min.js';
 import { DIG } from './data.js';
+import { makeCaves, caveMap, caveKey } from './caves.js';
 import { Noise, hashString, hashInts, mulberry, clamp, smooth } from './noise.js';
 
 export const DAY = 2400;            // seconds in one full day and night
@@ -46,7 +47,7 @@ export function hitTrunk(it, o, d, max) {
 
 const _t = new Vector3(), _a = new Vector3(), _b = new Vector3(), _c = new Vector3();
 
-const _d = new Vector3(), _g = new Vector3(), _s = new Vector3(), _n = new Vector3();
+const _h = new Vector3(), _e = new Vector3(), _l = {}, _m = {}, _o = {}; const _d = new Vector3(), _g = new Vector3(), _s = new Vector3(), _n = new Vector3();
 export class Planet {
   constructor(index, seed, radius, center, gen = 2) {
     this.index = index; this.gen = gen; // which version of the ground a world was made with
@@ -63,6 +64,7 @@ export class Planet {
     this.cellsPerEdge = Math.max(8, Math.round((radius * Math.PI / 2) / CELL));
     this.cells = new Map();
     this.digs = new Map(); this.pits = new Map(); this.raw = false; this.digRev = 0; // what players have dug: spots by id, and by place
+    this.shut = []; // caves left out of this world, because people had already built there
   }
 
   // ---------- Digging ----------
@@ -86,6 +88,38 @@ export class Planet {
   // Small things lying on dug ground drop with it.
   settle(it) { if (!it.r && !it.off) { this.pointOn(it.dir, it.lift || 0, it.pos); it.q_ = null; } }
 
+  // ---------- Caves ----------
+  faceDir(f, u, v) { return faceToDir(f, u, v, new Vector3()); }
+  caves() { if (!this.allCaves) { const was = this.raw; this.raw = true; this.allCaves = makeCaves(this); this.raw = was; } if (!this.caveMap) { this.openCaves = this.allCaves.filter(c => !this.shut.includes(c.k)); this.caveMap = caveMap(this, this.openCaves); } return this.openCaves; }
+  setShut(l) { this.shut = [...l]; this.caveMap = null; this.cells.clear(); this.digRev++; }
+  cavesAt(x, y, z) { if (!this.caveMap) this.caves(); return this.caveMap.get(caveKey(x * this.R, y * this.R, z * this.R)); }
+  // How much a cave's way in has taken off the ground here.
+  cut(d) { const l = this.cavesAt(d.x, d.y, d.z); if (!l) return 0; const h = this.hBase(d.x, d.y, d.z); let q = h; for (const c of l) { c.local(d, _l); q = c.carve(_l.x, _l.z, q); } return h - q; }
+  // Is there a cave under this direction, or a way into one?
+  hollow(d) { const l = this.cavesAt(d.x, d.y, d.z); if (!l) return false; if (this.cut(d) > 0.02) return true; for (const c of l) { c.local(d, _l); if (_l.x > c.tm && c.shape(_l.x, _l.z).u < 1.25) return true; } return false; }
+  caveOf(pos) { return this.groundAt(pos, _o).cave; }
+  // How far into a cave someone is, in metres past its mouth. 0 in the open.
+  depth(pos) { const c = this.groundAt(pos, _o).cave; return c ? Math.max(0.01, _o.s - c.tm) : 0; }
+  // Hold something `tall` metres high between the walls and under the roof of the cave it is in. `out` gets the way it was pushed.
+  keepIn(pos, tall, out) {
+    const g = this.groundAt(pos, _o), c = g.cave; if (!c) return 0; _t.copy(pos).sub(this.center).normalize(); c.local(_t, _l); let { x, z } = _l, alt = g.alt, hit = 0; const x0 = x, z0 = z;
+    for (let i = 0; i < 60; i++) { const s = c.shape(x, z); if (s.roof - s.floor >= tall && s.u < 0.96 || x < c.tm) break; const u = Math.min(s.u, 50), gx = c.shape(x + 0.05, z).u - u, gz = c.shape(x, z + 0.05).u - u, l = Math.hypot(gx, gz) || 1; x -= gx / l * 0.04; z -= gz / l * 0.04; hit = 1; }
+    if (x > c.tm) { const s = c.shape(x, z); if (alt + tall > s.roof && alt > s.floor) { alt = Math.max(s.floor, s.roof - tall); hit |= 2; } }
+    if (hit) { c.point(x, z, alt, pos); if (out && hit & 1) out.copy(c.X).multiplyScalar(x - x0).addScaledVector(c.Z, z - z0).normalize(); } return hit;
+  }
+  // Where a robot has to go first to get from one place to another when a cave is involved. null means straight there.
+  route(from, to, out) {
+    const A = this.caveOf(from), B = this.caveOf(to); if (!A && !B) return null; if (A && A !== B) return A.way(from, A.front, out) || out.copy(A.front); if (A) return A.way(from, to, out);
+    const alt = this.groundAt(from, _o).alt; B.local(_t.copy(from).sub(this.center).normalize(), _l); return _l.x > -3 && _l.x <= B.tm + 0.5 && Math.abs(_l.z) < B.w + 0.6 && alt < B.f0 + 2 ? B.way(from, to, out) || null : out.copy(B.front);
+  }
+  // Is there a cave close by, so that a straight line has to be checked in small steps?
+  nearCave(pos) { _t.copy(pos).sub(this.center).normalize(); return !!this.cavesAt(_t.x, _t.y, _t.z); }
+  // Which way the ground or cave floor under something faces.
+  slopeAt(pos, out = new Vector3(), e = 0.8) {
+    const g = this.groundAt(pos, _o), c = g.cave; _t.copy(pos).sub(this.center).normalize(); if (!c) return this.normalAt(_e.copy(_t), out, e);
+    const { x, z } = c.local(_t, _l), k = 0.3, f = (p, q) => c.shape(p, q).floor; return out.copy(_t).addScaledVector(c.X, (f(x - k, z) - f(x + k, z)) / (2 * k)).addScaledVector(c.Z, (f(x, z - k) - f(x, z + k)) / (2 * k)).normalize();
+  }
+
   // ---------- Giant trees ----------
   giants() {
     if (this.giants_) return this.giants_; const out = this.giants_ = []; this.giantAt = new Map(); if (!this.sea) return out; const was = this.raw; this.raw = true;
@@ -99,7 +133,10 @@ export class Planet {
   }
 
   // Terrain height in metres above the reference radius. Sea level is 0.
-  h(x, y, z) { const b = this.hBase(x, y, z); return this.pits.size && !this.raw ? b - this.sunk(x, y, z) : b; }
+  h(x, y, z) {
+    let b = this.hBase(x, y, z); if (this.raw) return b; if (this.pits.size) b -= this.sunk(x, y, z);
+    const l = this.cavesAt(x, y, z); if (l) for (const c of l) { c.local(_h.set(x, y, z), _l); b = c.carve(_l.x, _l.z, b); } return b;
+  }
   // The same, as it was before anyone dug.
   hBase(x, y, z) { return this.index === 0 ? this.h0(x, y, z) : this.h1(x, y, z); }
 
@@ -159,14 +196,17 @@ export class Planet {
 
   hDir(d) { return this.h(d.x, d.y, d.z); }
 
-  // Height at a world position, plus how far that position is above it.
+  // Height at a world position, plus how far that position is above it. Inside a cave that means its floor:
+  // `cave` and `roof` are set, and `gap` is the distance to the nearest of the two (below 0 inside rock).
   groundAt(pos, out = {}) {
     _t.copy(pos).sub(this.center);
     const r = _t.length() || 1; _t.multiplyScalar(1 / r);
     out.ground = this.h(_t.x, _t.y, _t.z);
     out.alt = r - this.R;                 // above sea level
+    out.cave = null; const l = this.raw ? null : this.cavesAt(_t.x, _t.y, _t.z);
+    if (l) for (const c of l) { c.local(_t, _m); if (_m.x <= c.tm) continue; const s = c.shape(_m.x, _m.z); if (s.u > 1.8 || out.alt > (s.roof + out.ground) / 2) continue; out.ground = s.floor; out.roof = s.roof; out.cave = c; out.s = s.s; out.u = s.u; break; }
     out.clear = out.alt - out.ground;     // above ground
-    return out;
+    out.gap = out.cave ? Math.min(out.clear, out.roof - out.alt) : out.clear; return out;
   }
 
   upAt(pos, out = new Vector3()) { return out.copy(pos).sub(this.center).normalize(); }
@@ -230,6 +270,8 @@ export class Planet {
     // Things are laid out on the ground as it was, so that they are the same for everyone whatever has been dug.
     const giants = this.giants(), was = this.raw; this.raw = true; c = this.index === 0 ? this.makeCell0(f, i, j) : this.makeCell1(f, i, j); this.raw = was;
     if (giants.length) { for (const it of c) for (const g of giants) if (g.dir.dot(it.dir) > 0.9 && g.pos.distanceTo(it.pos) < 6.4 * g.scale + (it.r || 0) * it.scale) it.off = true; const g = this.giantAt.get(key); if (g) c.push(g); }
+    // Nothing grows in the way into a cave.
+    for (const it of c) { const l = this.cavesAt(it.dir.x, it.dir.y, it.dir.z); if (l && !it.off && it.type !== 'giant') for (const v of l) { v.local(it.dir, _l); if (_l.x > -5 && _l.x < v.tm + 2.5 && Math.abs(_l.z) < v.w + 2 + (it.r || 0) * it.scale || this.cut(it.dir) > 0.12) it.off = true; } }
     if (this.pits.size) for (const it of c) this.settle(it);
     if (this.cells.size > 9000) { let k = 0; for (const q of this.cells.keys()) { this.cells.delete(q); if (++k > 2500) break; } }
     this.cells.set(key, c);
@@ -250,7 +292,7 @@ export class Planet {
 
   orient(it, out = new Quaternion()) {
     const lay = it.kind === 'scrap' || it.kind === 'wreck' || it.kind === 'rock';
-    const nrm = lay ? this.normalAt(it.dir, _t) : it.dir;
+    const nrm = it.nrm && lay ? it.nrm : lay ? this.normalAt(it.dir, _t) : it.dir;
     out.setFromUnitVectors(UP, nrm);
     return out.multiply(new Quaternion().setFromAxisAngle(UP, it.spin));
   }
@@ -301,6 +343,7 @@ export class Planet {
   // Calls fn(item) for things within `range` metres (by cell, so slightly further too).
   eachNear(pos, range, fn) {
     for (const [f, i, j] of this.cellsNear(pos, range)) for (const it of this.cell(f, i, j)) if (!it.off) fn(it);
+    for (const c of this.caves()) if (c.mid.distanceToSquared(pos) < (c.rad + range + 12) ** 2) for (const it of c.items) if (it.pos.distanceToSquared(pos) < (range + 4) ** 2) fn(it);
   }
   cellsNear(pos, range) {
     const up = this.upAt(pos, new Vector3());
@@ -316,6 +359,7 @@ export class Planet {
   }
 
   item(id) {
+    if (id[2] === 'c') { const [, , k, i] = id.split('/').map(Number), c = this.caves().find(c => c.k === k); return c && c.items[i] || null; }
     const [, f, i, j, k] = id.split('/').map(Number);
     const n = this.cellsPerEdge;
     if (!(f >= 0 && f < 6 && i >= 0 && i < n && j >= 0 && j < n)) return null;

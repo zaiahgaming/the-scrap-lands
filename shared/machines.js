@@ -9,6 +9,8 @@ import { isNight, nearestStorage, nearestFoe } from './robots.js';
 import { showPlants } from './world.js';
 
 const v = new Vector3(), w = new Vector3(), u = new Vector3(), sun = new Vector3();
+// Under the rock of a cave there is no sun, wind or rain.
+const buried = (W, s, p) => s.mobile ? false : p.cv_ ??= !!W.planets[s.planet].caveOf(s.piecePos(p, new Vector3(), 0.5));
 export const isAmbient = (W, pos) => { const p = W.planets[0]; return pos.distanceTo(p.center) - p.R < p.atmo; };
 
 const PRESSABLE = i => Object.hasOwn(PRESS, i);
@@ -79,7 +81,8 @@ export function tickMachines(W, dt) {
     let sup = 0, dem = 0, ch = 0, chMax = 0; const gens = [];
     for (const [s, p] of net) {
       const d = PIECES[p.t];
-      if (p.t === 'solar') { const pl = W.planets[s.planet]; s.piecePos(p, v); const e = pl.upAt(v, u).dot(pl.sunDir(W.t, sun)); sup += d.gen * Math.max(0, Math.min(1, e * 2.2)); }
+      if ((p.t === 'solar' || p.t === 'windmill') && buried(W, s, p)) setSt(W, s, p, 'w', 0);
+      else if (p.t === 'solar') { const pl = W.planets[s.planet]; s.piecePos(p, v); const e = pl.upAt(v, u).dot(pl.sunDir(W.t, sun)); sup += d.gen * Math.max(0, Math.min(1, e * 2.2)); }
       else if (p.t === 'windmill') { const on = isAmbient(W, s.pos); if (on) sup += d.gen * (0.9 + 0.35 * Math.sin(W.t / 37 + p.id)); setSt(W, s, p, 'w', on ? 1 : 0); }
       else if (p.t === 'generator') gens.push([s, p]);
       else if (d.store) { ch += p.ch || 0; chMax += d.store; }
@@ -135,7 +138,7 @@ function machine(W, s, p, dt) {
       for (const x of p.pl) if (x && x.g < 1 && ok) { const b = Math.floor(x.g * 4); x.g = Math.min(1, x.g + dt / CROPS[x.c].time * (wet ? 1.7 : 1)); if (Math.floor(x.g * 4) !== b) ch = true; } if (wet && p.pl.some(Boolean)) p.fl.water = Math.max(0, p.fl.water - 0.05 * dt);
       if (!!(p.st && p.st.wet) !== wet) { p.st = { ...p.st, wet }; ch = true; } if (ch) { showPlants(p); W.pieceChanged(s, p); } break;
     }
-    case 'raincatcher': if (isAmbient(W, s.pos)) p.fl.water = Math.min(60, p.fl.water + 0.09 * dt); setSt(W, s, p, 'lv', Math.floor(p.fl.water / 12)); break;
+    case 'raincatcher': if (isAmbient(W, s.pos) && !buried(W, s, p)) p.fl.water = Math.min(60, p.fl.water + 0.09 * dt); setSt(W, s, p, 'lv', Math.floor(p.fl.water / 12)); break;
     case 'drill': { const on = p.pw && p.want; setSt(W, s, p, 'w', on ? 1 : 0); if (!on) break; p.pr = (p.pr || 0) + dt / 4; if (p.pr >= 1) { p.pr = 0; const x = Math.random(); give(p.inv, s.planet === 0 ? x < 0.42 ? 'stone' : x < 0.66 ? 'sand' : 'scrap' : x < 0.36 ? 'ice' : x < 0.7 ? 'titan' : x < 0.95 ? 'stone' : 'crystal', 1); } break; }
     case 'crafter': { const on = p.pw && p.want, r = p.cfg && RECIPES[p.cfg.recipe]; setSt(W, s, p, 'w', on ? 1 : 0); if (!on || (r.tech && !W.tech.have.includes(r.tech))) break; p.pr = (p.pr || 0) + dt / 4; if (p.pr >= 1) { p.pr = 0; pay(p.inv, r.cost); give(p.inv, r.out, r.n); } break; }
     case 'recycler': {
