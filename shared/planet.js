@@ -1,5 +1,6 @@
 // The two round, generated planets: terrain height, climate and where things lie.
 import { Vector3, Quaternion } from '../vendor/three.core.min.js';
+import { DIG } from './data.js';
 import { Noise, hashString, hashInts, mulberry, clamp, smooth } from './noise.js';
 
 export const DAY = 2400;            // seconds in one full day and night
@@ -32,9 +33,20 @@ const CELL = 15;
 export const SCRAP_TYPES = ['plate', 'gear', 'spring', 'pipe', 'coil', 'board', 'tire', 'canister', 'bracket', 'antenna'];
 export const WRECK_TYPES = ['fin', 'nozzle', 'hull', 'tank', 'strut'];
 
+// Giant trees: about 56 m tall, never felled, made for treehouses. Trunk radius `y` metres up.
+export const GIANT = { tall: 56, climb: 38, deck: 37 };
+export const girth = (it, y) => { if (it.type !== 'giant') return it.r * it.scale; const k = Math.max(0, y) / it.scale; return it.scale * (2.7 - 1.7 * Math.min(1, k / GIANT.tall) + 1.7 * Math.exp(-k / 1.7)); };
+// Distance along a ray to a giant trunk, or -1.
+export function hitTrunk(it, o, d, max) {
+  const u = it.dir, x = o.x - it.pos.x, y = o.y - it.pos.y, z = o.z - it.pos.z, al = x * u.x + y * u.y + z * u.z, da = d.x * u.x + d.y * u.y + d.z * u.z;
+  const px = x - u.x * al, py = y - u.y * al, pz = z - u.z * al, qx = d.x - u.x * da, qy = d.y - u.y * da, qz = d.z - u.z * da, a = qx * qx + qy * qy + qz * qz, b = px * qx + py * qy + pz * qz, pp = px * px + py * py + pz * pz; if (a < 1e-6 || b >= 0) return -1;
+  let t = 0; for (let k = 0; k < 4; k++) { const R = girth(it, al + da * t), q = b * b - a * (pp - R * R); if (q < 0) return -1; t = (-b - Math.sqrt(q)) / a; if (t < 0) t = 0; }
+  const h = al + da * t; return t > max || h < -1 || h > GIANT.tall * it.scale ? -1 : t;
+}
+
 const _t = new Vector3(), _a = new Vector3(), _b = new Vector3(), _c = new Vector3();
 
-const _s = new Vector3(), _n = new Vector3();
+const _d = new Vector3(), _g = new Vector3(), _s = new Vector3(), _n = new Vector3();
 export class Planet {
   constructor(index, seed, radius, center) {
     this.index = index;
@@ -50,10 +62,46 @@ export class Planet {
     this.name = index === 0 ? 'Harrow' : 'Cinder';
     this.cellsPerEdge = Math.max(8, Math.round((radius * Math.PI / 2) / CELL));
     this.cells = new Map();
+    this.digs = new Map(); this.pits = new Map(); this.raw = false; this.digRev = 0; // what players have dug: spots by id, and by place
+  }
+
+  // ---------- Digging ----------
+  // Each spot is a round bowl. Where spots overlap they add up, down to solid rock.
+  pitKey(x, y, z) { const c = DIG.r * 2; return ((Math.floor(x / c) + 4096) * 8192 + Math.floor(y / c) + 4096) * 8192 + Math.floor(z / c) + 4096; }
+  setDig(id, x, y, z, k) {
+    let o = this.digs.get(id); const R = this.R; this.digRev++;
+    if (!o && k > 0) { o = { x, y, z, k }; this.digs.set(id, o); for (const key of this.pitKeys(o)) { let l = this.pits.get(key); if (!l) this.pits.set(key, l = []); l.push(o); } }
+    else if (o) { o.k = k; if (k <= 0) { this.digs.delete(id); for (const key of this.pitKeys(o)) { const l = this.pits.get(key).filter(q => q !== o); l.length ? this.pits.set(key, l) : this.pits.delete(key); } } }
+    if (o) for (const [f, i, j] of this.cellsNear(_d.set(o.x, o.y, o.z).multiplyScalar(R).add(this.center), DIG.r + 1)) { const c = this.cells.get(this.cellKey(f, i, j)); if (c) for (const it of c) this.settle(it); }
+  }
+  pitKeys(o) { const s = new Set(), r = DIG.r, R = this.R; for (const a of [-r, r]) for (const b of [-r, r]) for (const c of [-r, r]) s.add(this.pitKey(o.x * R + a, o.y * R + b, o.z * R + c)); return s; }
+  // How far the ground has been lowered in this direction.
+  sunk(x, y, z) {
+    const l = this.pits.get(this.pitKey(x * this.R, y * this.R, z * this.R)); if (!l) return 0; let s = 0; const k = (this.R / DIG.r) ** 2;
+    for (const o of l) { const q = ((x - o.x) ** 2 + (y - o.y) ** 2 + (z - o.z) ** 2) * k; if (q < 1) s += o.k * (1 - q) * (1 - q); } return Math.min(s, DIG.deep);
+  }
+  // The spot a shovel at this point works on.
+  digNear(x, y, z, reach) { let best = null, bd = (reach / this.R) ** 2; for (const [id, o] of this.digs) { const q = (x - o.x) ** 2 + (y - o.y) ** 2 + (z - o.z) ** 2; if (q < bd) { bd = q; best = id; } } return best; }
+  sunkAt(pos) { if (!this.digs.size) return 0; _d.copy(pos).sub(this.center).normalize(); return this.sunk(_d.x, _d.y, _d.z); }
+  // Small things lying on dug ground drop with it.
+  settle(it) { if (!it.r && !it.off) { this.pointOn(it.dir, it.lift || 0, it.pos); it.q_ = null; } }
+
+  // ---------- Giant trees ----------
+  giants() {
+    if (this.giants_) return this.giants_; const out = this.giants_ = []; this.giantAt = new Map(); if (!this.sea) return out; const was = this.raw; this.raw = true;
+    const n = this.cellsPerEdge, cl = {}, m = new Vector3(), start = this.findStart(), S0 = this.pointOn(start, 0);
+    const add = (f, i, j, d, h) => { const pos = this.pointOn(d, -0.3); if (out.some(o => o.pos.distanceTo(pos) < 60) || pos.distanceTo(S0) < 26) return false; const r = hashInts(this.seed, f, i * 4096 + j, 77) >>> 0; const it = { kind: 'tree', type: 'giant', id: `${this.index}/${f}/${i}/${j}/g`, dir: d.clone(), h, pos, spin: (r % 628) / 100, form: (r >>> 9) % 2, scale: 0.9 + ((r >>> 12) % 100) / 100 * 0.25, r: 2.7, lift: -0.3, hp: 1e12, planet: this.index }; out.push(it); this.giantAt.set(this.cellKey(f, i, j), it); return true; };
+    const ok = (d, h, lim) => h > 3.2 && h < 34 && this.normalAt(d, m, 3).dot(d) > lim && this.climate(d, h, cl).cold < 0.4 && cl.dry < 0.6, d = new Vector3();
+    // One always stands within sight of where people first wake up.
+    for (let a = 0; a < 480 && !out.length; a++) { const ang = a * 2.4, r = (48 + (a % 240) * 0.4) / this.R, t = _g.set(start.y, start.z, start.x).cross(start).normalize(); d.copy(start).addScaledVector(t, Math.cos(ang) * r).addScaledVector(m.copy(start).cross(t), Math.sin(ang) * r).normalize(); const h = this.hDir(d); if (a < 240 ? ok(d, h, a < 120 ? 0.95 : 0.88) : h > 2 && this.normalAt(d, m, 3).dot(d) > 0.8) { const c = this.cellOf(d); add(c[0], c[1], c[2], d, h); } }
+    for (let f = 0; f < 6; f++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const r = hashInts(this.seed ^ 0x6719, f, i * 4096 + j, 3) >>> 0; if (r % 1000 >= 26) continue; faceToDir(f, ((i + 0.3 + (r >>> 10) % 100 / 250) / n) * 2 - 1, ((j + 0.3 + (r >>> 18) % 100 / 250) / n) * 2 - 1, d); const h = this.hDir(d); if (ok(d, h, 0.94) && cl.woods > 0.2) add(f, i, j, d, h); }
+    this.raw = was; return out;
   }
 
   // Terrain height in metres above the reference radius. Sea level is 0.
-  h(x, y, z) { return this.index === 0 ? this.h0(x, y, z) : this.h1(x, y, z); }
+  h(x, y, z) { const b = this.hBase(x, y, z); return this.pits.size && !this.raw ? b - this.sunk(x, y, z) : b; }
+  // The same, as it was before anyone dug.
+  hBase(x, y, z) { return this.index === 0 ? this.h0(x, y, z) : this.h1(x, y, z); }
 
   h0(x, y, z) {
     const n = this.n, m = this.n2, R = this.R;
@@ -149,8 +197,8 @@ export class Planet {
 
   // Is the ground here loose sand? Beaches and dry land, but not under deep water, snow or on cliffs.
   sandy(pos) {
-    if (!this.sea) return false; const d = _s.copy(pos).sub(this.center).normalize(), h = this.hDir(d); if (h < -1.2) return false;
-    const c = this.climate(d, h); return c.cold < 0.6 && Math.max(c.beach, c.dry) > 0.55 && this.normalAt(d, _n).dot(d) > 0.8;
+    if (!this.sea) return false; const d = _s.copy(pos).sub(this.center).normalize(), h = this.hBase(d.x, d.y, d.z); if (h < -1.2) return false;
+    const c = this.climate(d, h); if (c.cold >= 0.6 || Math.max(c.beach, c.dry) <= 0.55) return false; const was = this.raw; this.raw = true; const flat = this.normalAt(d, _n).dot(d); this.raw = was; return flat > 0.8;
   }
 
   // Local time of day 0..24 for a place, given the world clock.
@@ -177,7 +225,10 @@ export class Planet {
     const key = this.cellKey(f, i, j);
     let c = this.cells.get(key);
     if (c) return c;
-    c = this.index === 0 ? this.makeCell0(f, i, j) : this.makeCell1(f, i, j);
+    // Things are laid out on the ground as it was, so that they are the same for everyone whatever has been dug.
+    const giants = this.giants(), was = this.raw; this.raw = true; c = this.index === 0 ? this.makeCell0(f, i, j) : this.makeCell1(f, i, j); this.raw = was;
+    if (giants.length) { for (const it of c) for (const g of giants) if (g.dir.dot(it.dir) > 0.9 && g.pos.distanceTo(it.pos) < 6.4 * g.scale + (it.r || 0) * it.scale) it.off = true; const g = this.giantAt.get(key); if (g) c.push(g); }
+    if (this.pits.size) for (const it of c) this.settle(it);
     if (this.cells.size > 9000) { let k = 0; for (const q of this.cells.keys()) { this.cells.delete(q); if (++k > 2500) break; } }
     this.cells.set(key, c);
     return c;
@@ -247,7 +298,7 @@ export class Planet {
 
   // Calls fn(item) for things within `range` metres (by cell, so slightly further too).
   eachNear(pos, range, fn) {
-    for (const [f, i, j] of this.cellsNear(pos, range)) for (const it of this.cell(f, i, j)) fn(it);
+    for (const [f, i, j] of this.cellsNear(pos, range)) for (const it of this.cell(f, i, j)) if (!it.off) fn(it);
   }
   cellsNear(pos, range) {
     const up = this.upAt(pos, new Vector3());
@@ -266,11 +317,14 @@ export class Planet {
     const [, f, i, j, k] = id.split('/').map(Number);
     const n = this.cellsPerEdge;
     if (!(f >= 0 && f < 6 && i >= 0 && i < n && j >= 0 && j < n)) return null;
-    return this.cell(f, i, j)[k] || null;
+    if (id.endsWith('/g')) { this.giants(); return this.giantAt.get(this.cellKey(f, i, j)) || null; } const it = this.cell(f, i, j)[k]; return it && !it.off ? it : null;
   }
 
   // A pleasant place to start: gentle land close to a coast, not under trees.
   findStart() {
+    if (this.start_) return this.start_.clone(); const was = this.raw; this.raw = true; this.start_ = this.seekStart(); this.raw = was; return this.start_.clone();
+  }
+  seekStart() {
     const rnd = mulberry(hashInts(this.seed, 9, 9, 9)), d = new Vector3(), e = new Vector3();
     let best = null, bs = -1e9;
     for (let k = 0; k < 2500; k++) {

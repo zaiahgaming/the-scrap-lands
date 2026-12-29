@@ -171,13 +171,9 @@ export function natural(kind, type, lean, variant) {
   } else scrap(g, type);
   return g.done();
 }
-// First-person gloved hands and whatever they hold. The tool points up, its head faces away (-z).
-function glove(g, x, y, z) { g.ball(0.052, '#6d5236', x, y, z, 1, 0.85, 1.15, 3); for (let k = 0; k < 4; k++) g.ball(0.018, '#5f4730', x - 0.036 + k * 0.024, y + 0.018, z - 0.048, 0.8, 1.3, 1.2, 2); g.ball(0.02, '#5f4730', x - 0.05, y + 0.015, z - 0.01, 0.9, 1.1, 1.8, 2); }
-export function offhand() { const g = new Geo(); glove(g, 0, 0, 0); return g.done(); }
-// A forearm from the wrist back along +z. view.js keeps it pointing at an elbow out of sight.
-export function sleeve() { const g = new Geo(); g.cyl(0.036, 0.04, 0.07, '#6d5236', 0, 0, 0.05, 1.5708, 0, 0, 14); g.cyl(0.05, 0.052, 0.05, '#3c352c', 0, 0, 0.1, 1.5708, 0, 0, 16); g.cyl(0.046, 0.075, 0.75, '#59624a', 0, 0, 0.49, 1.5708, 0, 0, 16); return g.done(); }
+// The tool in view, on its own: no hands. It points up and its head faces away (-z).
 export function held(i) {
-  const g = new Geo(); glove(g, 0, 0, 0);
+  const g = new Geo();
   if (i && TOOLS.includes(i)) item(g, i); else if (i) { g.m.makeScale(0.15, 0.15, 0.15).setPosition(0, 0.05, -0.05); item(g, i); }
   return g.done();
 }
@@ -235,7 +231,17 @@ export function item(g, i) {
     g.cyl(0.0048, 0.0048, 0.33, '#c79a63', 0, 0.109, -0.3, 1.571, 0, 0, 8); g.cone(0.0095, 0.035, PO, 0, 0.109, -0.48, -1.571, 0, 0, 6); for (const a of [0.6, 2.5, 4.7]) g.raw(0.0015, 0.014, 0.045, OR, Math.sin(a) * 0.01, 0.109 + Math.cos(a) * 0.01, -0.165, 0, 0, -a);
     g.tor(0.036, 0.005, GR, 0, 0.062, -0.485, 1.571); g.box(0.022, 0.022, 0.03, GR, 0, 0.108, -0.12); g.tor(0.026, 0.0035, GR, 0, 0.032, -0.05, 0, 1.571); g.box(0.005, 0.024, 0.007, GU, 0, 0.032, -0.047, 0.25); g.box(0.012, 0.03, 0.006, GR, 0, 0.126, -0.07);
   }
-  else if (i === 'linker' || i === 'lamp_hand') { g.box(0.05, 0.07, 0.16, OR, 0, 0.055, -0.08); g.cyl(0.03, 0.02, 0.05, i === 'linker' ? '#5fc4d6' : '#fff2b8', 0, 0.055, -0.18, 1.57); }
+  else if (i === 'linker') {
+    // Wire tool: a pistol grip, a spool of copper on the side, and two prongs with a live tip.
+    g.side([[-0.03, -0.09], [-0.012, 0.03], [0.042, 0.03], [0.026, -0.09]], 0.034, HD, 0, 0, 0, 0.006); for (let k = 0; k < 4; k++) g.box(0.037, 0.005, 0.04, GU, 0, -0.07 + k * 0.022, -0.004 - k * 0.004); g.side([[-0.045, 0.028], [-0.045, 0.092], [-0.03, 0.104], [0.13, 0.1], [0.16, 0.085], [0.16, 0.042], [0.14, 0.028]], 0.05, OR, 0, 0, 0, 0.007);
+    g.side([[0.045, -0.012], [0.05, 0.03], [0.062, 0.03], [0.057, -0.012]], 0.012, GR, 0, 0, 0, 0.002); g.cyl(0.044, 0.044, 0.006, GR, 0.03, 0.068, -0.045, 0, 0, 1.571, 20); g.cyl(0.044, 0.044, 0.006, GR, 0.062, 0.068, -0.045, 0, 0, 1.571, 20); for (let k = 0; k < 5; k++) g.tor(0.033, 0.0032, '#b8923f', 0.036 + k * 0.005, 0.068, -0.045, 0, 1.571); g.cyl(0.02, 0.02, 0.03, '#b8923f', 0.046, 0.068, -0.045, 0, 0, 1.571, 14); screw(0.067, 0.068, -0.045, 0.008);
+    for (const x of [-1, 1]) { g.cyl(0.0055, 0.0065, 0.1, PO, x * 0.014, 0.066, -0.205, 1.571, 0, 0, 10); g.cyl(0.009, 0.009, 0.03, GU, x * 0.014, 0.066, -0.17, 1.571, 0, 0, 12); g.ball(0.0075, '#5fc4d6', x * 0.014, 0.066, -0.257, 1, 1, 1, 2); } g.box(0.03, 0.004, 0.04, GU, 0, 0.103, -0.075); g.box(0.022, 0.005, 0.012, '#5fc4d6', 0, 0.105, -0.075); for (const [y, z] of [[0.045, 0.025], [0.045, -0.13], [0.085, -0.13]]) screw(-0.026, y, z);
+  } else if (i === 'lamp_hand') {
+    // Work torch: ribbed grip, flared head with a guard ring, carry loop at the back.
+    g.turn([[0, -0.02], [0.019, -0.02], [0.022, -0.012], [0.022, 0.11], [0.025, 0.12]], GU, 0, 0.055, 0.04, -1.571, 0, 0, 18); for (let k = 0; k < 9; k++) g.cyl(0.0236, 0.0236, 0.005, GR, 0, 0.055, 0.03 - k * 0.0115, 1.571, 0, 0, 18);
+    g.turn([[0.025, 0], [0.028, 0.01], [0.028, 0.022], [0.046, 0.06], [0.05, 0.068], [0.05, 0.088], [0.044, 0.09], [0.041, 0.078]], OR, 0, 0.055, -0.08, -1.571, 0, 0, 24); g.cyl(0.0425, 0.0425, 0.004, '#fff2b8', 0, 0.055, -0.158, 1.571, 0, 0, 24); g.tor(0.047, 0.0045, GR, 0, 0.055, -0.17); for (const a of [0.785, 2.356]) g.box(0.092, 0.004, 0.004, GR, 0, 0.055, -0.171, 0, 0, a);
+    g.box(0.012, 0.008, 0.026, '#a83f34', 0, 0.079, -0.03); g.tor(0.015, 0.003, PO, 0, 0.055, 0.07, 0, 1.571); for (const x of [-1, 1]) screw(x * 0.0285, 0.055, -0.092, 0.005);
+  }
   else thing(g, i);
 }
 const bar = (g, c, n = 3) => { for (let k = 0; k < n; k++) g.box(0.32, 0.16, 0.9, c, k === 2 ? 0 : k * 0.4 - 0.2, k === 2 ? 0.26 : 0.08, 0, 0, k === 2 ? 0.3 : 0); };
@@ -251,7 +257,7 @@ function thing(g, i) {
     case 'scrap': g.box(0.7, 0.05, 0.5, RU, 0, 0.1, 0, 0.1, 0.3, 0.1); g.box(0.5, 0.05, 0.6, ME, 0.06, 0.2, 0.05, -0.15, -0.5, 0.15); g.box(0.12, 0.3, 0.1, DK, -0.2, 0.28, 0, 0.2, 0, 0.5); g.cyl(0.07, 0.07, 0.6, ME, 0.1, 0.32, -0.05, 1.3, 0.8); break;
     case 'panel': for (let k = 0; k < 3; k++) g.box(0.9, 0.05, 0.7, k % 2 ? ME : AL, 0, 0.06 + k * 0.09, 0, 0, k * 0.12); break;
     case 'gear': case 'spring': g.m.multiply(new T.Matrix4().makeRotationX(0.7)); scrap(g, i); break; case 'wire': scrap(g, 'coil'); break; case 'circuit': scrap(g, 'board'); break; case 'rubber': scrap(g, 'tire'); break;
-    case 'coal': heap(g, '#2b2a29', 0.19); break; case 'sand': g.cone(0.5, 0.5, '#d9c08a', 0, 0.25, 0, 0, 0, 0, 14); break; case 'metal': bar(g, '#8f979c'); break; case 'alloy': bar(g, '#d3dee4', 3); g.box(0.34, 0.03, 0.3, OR, 0, 0.35, 0, 0, 0.3); break;
+    case 'coal': heap(g, '#2b2a29', 0.19); break; case 'dirt': heap(g, '#5d4630', 0.2, 12); break; case 'sand': g.cone(0.5, 0.5, '#d9c08a', 0, 0.25, 0, 0, 0, 0, 14); break; case 'metal': bar(g, '#8f979c'); break; case 'alloy': bar(g, '#d3dee4', 3); g.box(0.34, 0.03, 0.3, OR, 0, 0.35, 0, 0, 0.3); break;
     case 'glass': for (let k = 0; k < 2; k++) g.box(0.8, 0.8, 0.05, k ? '#bfe3ea' : '#94c4d0', k * 0.12, 0.42, k * -0.14, -0.2); break;
     case 'titan': case 'crystal': case 'ice': { const [a, b] = { titan: ['#5d6f7d', '#c5d4dd'], crystal: ['#54455f', '#d67bff'], ice: ['#a9c9d4', '#e8fbff'] }[i]; g.ball(0.3, a, 0, 0.18, 0, 1.2, 0.7, 1); for (let k = 0; k < 5; k++) g.cone(0.1, 0.6, b, Math.cos(k * 1.26) * 0.18, 0.45, Math.sin(k * 1.26) * 0.18, Math.sin(k * 1.26) * 0.45, 0, -Math.cos(k * 1.26) * 0.45, 5); break; }
     case 'cloth': for (let k = 0; k < 4; k++) g.box(0.8, 0.09, 0.6, k % 2 ? '#cfc4a6' : '#b9ad8d', 0, 0.05 + k * 0.1, 0, 0, k * 0.05); break; case 'biofuel': g.cyl(0.3, 0.3, 0.8, '#5f8a3f', 0, 0.4, 0, 0, 0, 0, 16); for (const y of [0.2, 0.6]) g.tor(0.3, 0.03, DK, 0, y, 0, 1.571); g.cyl(0.07, 0.07, 0.08, OR, 0.12, 0.84, 0); break;

@@ -2,9 +2,9 @@
 // It owns every rule: clients ask, this decides.
 import { Vector3, Quaternion } from '../vendor/three.core.min.js';
 import * as D from './data.js';
-import { makePlanets, DAY, SIZES } from './planet.js';
+import { makePlanets, DAY, SIZES, hitTrunk } from './planet.js';
 import { Structure, newPiece, pubPiece, unsupported, roomAt, rayStructs, r3 } from './structure.js';
-import { checkPlace } from './place.js';
+import { checkPlace, checkDig } from './place.js';
 import { give, count, take, canPay, pay, roll } from './inv.js';
 import { stepVehicle, drainRocket, rocketPower } from './vehicle.js';
 import { cleanProgram, newRun } from './program.js';
@@ -38,7 +38,7 @@ export class World {
     this.t = 0; const lt = this.planets[0].localTime(p0, 0); this.t0 = ((8 - lt + 24) % 24) / 24 * DAY;
     this.players = new Map(); this.links = new Map(); this.conns = new Map();
     this.structs = new Map(); this.robots = new Map(); this.drops = new Map();
-    this.goneMap = new Map(); this.dmg = new Map(); this.dug = new Map(); this.nextId = 1;
+    this.goneMap = new Map(); this.dmg = new Map(); this.nextId = 1;
     this.tech = { have: [], given: {} }; this.planted = false; this.raids = new Map(); this.nextStrike = 0; this.deadSentries = {};
     this.linkRev = 0; this.acc = 0; this.snapAcc = 0; this.slowAcc = 0; this.botAcc = 0; this.log = [];
     if (save) this.load(save); else { this.t = this.t0; }
@@ -49,19 +49,23 @@ export class World {
   // ---------- Saving ----------
   save() {
     return {
-      v: 1, settings: this.settings, t: this.t, nextId: this.nextId, tech: this.tech, planted: this.planted, nextStrike: this.nextStrike, deadSentries: this.deadSentries,
+      v: 2, digs: this.pubDigs(), settings: this.settings, t: this.t, nextId: this.nextId, tech: this.tech, planted: this.planted, nextStrike: this.nextStrike, deadSentries: this.deadSentries,
       gone: [...this.goneMap], structs: [...this.structs.values()].map(s => ({ ...s.data(true), used: undefined })), links: [...this.links.values()],
       drops: [...this.drops.values()].map(d => ({ ...d, pos: r3(d.pos) })),
       robots: [...this.robots.values()].filter(b => b.type === 'scrapbot').map(b => ({ id: b.id, type: b.type, planet: b.planet, pos: r3(b.pos), hp: b.hp, owner: b.owner, name: b.name, inv: b.inv, prog: b.prog, on: b.on, editors: b.editors })),
       players: [...this.players.values()].map(p => ({ id: p.id, key: p.key, name: p.name, color: p.color, planet: p.planet, pos: r3(p.pos), fwd: r3(p.fwd), hp: p.hp, food: p.food, water: p.water, inv: p.inv, suit: p.suit, bed: p.bed, seen: p.seen })),
     };
   }
+  pubDigs() { return this.planets.map(p => [...p.digs].map(([id, o]) => [id, o.x, o.y, o.z, o.k])); }
   load(d) {
+    if (d.digs) d.digs.forEach((l, i) => { for (const x of l) this.planets[i].setDig(...x); });
     Object.assign(this, { t: d.t, nextId: d.nextId, tech: d.tech, planted: d.planted, nextStrike: d.nextStrike || 0, deadSentries: d.deadSentries || {} });
     this.goneMap = new Map(d.gone); for (const s of d.structs) this.structs.set(s.id, new Structure(s)); for (const l of d.links) this.links.set(l.id, l);
     for (const x of d.drops) this.drops.set(x.id, { ...x, pos: new Vector3().fromArray(x.pos) });
     for (const p of d.players) this.players.set(p.id, this.wake({ ...p }));
     for (const b of d.robots) { const r = spawnRobot(this, b.type, new Vector3().fromArray(b.pos), { ...b, planet: b.planet }); r.hp = b.hp; }
+    // Worlds from before giant trees: none may grow through what people already built.
+    if (d.v < 2) for (const g of this.planets[0].giants()) for (const s of this.structs.values()) if (s.planet === 0 && s.pos.distanceTo(g.pos) < s.radius + 6) this.goneMap.set(g.id, 1e12);
   }
   wake(p) { p.pos = new Vector3().fromArray(p.pos); p.fwd = new Vector3().fromArray(p.fwd || [1, 0, 0]); p.vel = new Vector3(); p.online = false; p.pitch = 0; p.hot = 0; p.down = null; p.seat = null; p.on = null; p.last = {}; p.air = 1; return p; }
 
@@ -81,7 +85,7 @@ export class World {
     if (p.hp <= 0) this.respawn(p);
     this.conns.set(p.id, send);
     send({
-      t: 'init', ver: D.VERSION, you: p.id, fresh, multi: this.multi, settings: this.settings, tm: this.t, planted: this.planted, tech: this.tech, raid: this.pubRaid(),
+      t: 'init', ver: D.VERSION, you: p.id, fresh, multi: this.multi, settings: this.settings, tm: this.t, planted: this.planted, tech: this.tech, raid: this.pubRaid(), digs: this.pubDigs(),
       gone: [...this.goneMap.keys()], structs: [...this.structs.values()].map(s => s.data(false)), links: [...this.links.values()], drops: [...this.drops.values()].map(d => ({ ...d, pos: r3(d.pos) })),
       players: [...this.players.values()].filter(q => q.online).map(q => this.pubPlayer(q)), robots: [...this.robots.values()].map(pubRobot), pos: r3(p.pos), fwd: r3(p.fwd),
     });
@@ -192,6 +196,13 @@ export class World {
   }
   dropGone(id) { if (this.drops.delete(id)) this.all({ t: 'dropx', id }); }
   nearPlanet(pos) { const [a, b] = this.planets; return pos.distanceTo(a.center) - a.R < pos.distanceTo(b.center) - b.R ? a : b; }
+  // Change how deep one dug spot is. What lies on it moves with it.
+  setDig(pl, id, o, k, by) {
+    const at = pl.pointOn(v.set(o.x, o.y, o.z), 0, new Vector3()), lying = [...this.drops.values()].filter(d => d.planet === pl.index && d.pos.distanceTo(at) < D.DIG.r + 4 && Math.abs(pl.groundAt(d.pos).clear) < 0.3);
+    k = Math.max(0, Math.round(k * 100) / 100); pl.setDig(id, o.x, o.y, o.z, k); this.all({ t: 'dug', p: pl.index, id, d: [o.x, o.y, o.z], k, ...by });
+    for (const d of lying) { const c = pl.groundAt(d.pos).clear; if (Math.abs(c - 0.05) < 0.02) continue; d.pos.addScaledVector(pl.upAt(d.pos, w), 0.05 - c); this.all({ t: 'drop', d: { ...d, pos: r3(d.pos), bag: d.bag ? d.bag.length : undefined } }); }
+    for (const s of this.structs.values()) if (s.mobile && s.pos.distanceTo(at) < s.radius + 5) s.sleep = false;
+  }
   // Give items to a player; anything that does not fit lands at their feet.
   award(p, list) {
     const got = []; for (const [i, n] of list) { if (n <= 0) continue; const left = give(p.inv, i, n); if (n - left > 0) got.push([i, n - left]); if (left > 0) { this.drop(p.pos, i, left); this.toast(p, 'Backpack full', 'bad'); } }
@@ -209,6 +220,7 @@ export class World {
   takeItem(it) { const mins = { scrap: 24, pick: 10, bush: 14, tree: 35, rock: 35, ore: 30, wreck: 50 }[it.kind] || 30; this.goneMap.set(it.id, this.t + mins * 60 * (0.8 + Math.random() * 0.4)); this.dmg.delete(it.id); this.all({ t: 'gone', id: it.id }); }
   // One tool blow. Returns loot, or null if it had no effect.
   chop(it, power) {
+    if (it.type === 'giant') return null;
     const tbl = D.CHOP[it.kind === 'ore' ? `ore:${it.type}` : it.kind]; if (!tbl) return null;
     for (const s of this.structs.values()) if (s.tree === it.id) return null;
     const left = (this.dmg.get(it.id) ?? it.hp * (0.7 + it.scale * 0.5)) - power; const out = power >= 1 || Math.random() < power ? roll(tbl.each) : [];
@@ -351,19 +363,21 @@ const CMD = {
     if (W.t < (p.swingAt || 0)) return 'Too soon'; p.swingAt = W.t + tool.rate * 0.8; W.nearTo(p.pos, { t: 'fx', k: 'swing', by: p.id }, 60, p.id);
     if (m.b != null) { const b = W.robots.get(m.b); if (b && b.pos.distanceTo(p.pos) < D.REACH + 1.8) hurtRobot(W, b, tool.dmg, p); return; }
     if (m.pl != null) { const q = W.players.get(m.pl); if (W.settings.pvp && q && q !== p && q.pos.distanceTo(p.pos) < D.REACH + 1) W.hurt(q, tool.dmg, p); return; }
-    const it = W.findItem(m.id); if (!it) return 'Nothing there'; if (!W.itemReach(p, it)) return 'Too far away';
+    const it = W.findItem(m.id); if (!it) return 'Nothing there'; if (it.type === 'giant') return 'This tree is too big to cut down'; if (!W.itemReach(p, it)) return 'Too far away';
     if (D.LOOT[`${it.kind}:${it.type}`]) return W.pick(p, m.id);
     const power = tool[it.kind === 'ore' ? 'rock' : it.kind]; const loot = W.chop(it, power);
     if (!loot) return 'A treehouse stands here'; if (loot.length) W.award(p, loot);
   },
-  // Shovel blow on open ground at m.at.
+  // Shovel on open ground at m.at: dig it lower, or with m.fill put soil back.
   dig(W, p, m) {
-    const s = p.inv[p.hot = num(m.h, 0, 7, p.hot) | 0], tool = s && ITEMS[s.i].tool; if (!tool || !tool.dig || !vec(m.at)) return 'You need a shovel';
-    if (W.t < (p.swingAt || 0)) return 'Too soon'; const pl = W.planets[p.planet], at = new Vector3().fromArray(m.at); if (at.distanceTo(p.pos) > D.REACH + 1.5) return 'Too far away'; pl.pointOn(at.sub(pl.center).normalize(), 0, at);
-    p.swingAt = W.t + tool.rate * 0.8; W.nearTo(p.pos, { t: 'fx', k: 'swing', by: p.id }, 60, p.id); if (!pl.sandy(at)) return pl.sea ? 'No sand here. Try a beach or dry ground' : 'No sand on this planet';
-    const c = D.DIG.cell, k = `${p.planet}:${at.toArray().map(x => Math.floor(x / c)).join()}`; let h = W.dug.get(k); if (!h || h.t < W.t) { if (W.dug.size > 4000) for (const [q, o] of W.dug) if (o.t < W.t) W.dug.delete(q); W.dug.set(k, h = { n: 0, t: 0 }); }
-    if (h.n >= D.DIG.max) return 'This spot is dug out. Move a step'; h.n++; h.t = W.t + D.DIG.back; W.award(p, [['sand', D.DIG.give[0] + Math.floor(Math.random() * (D.DIG.give[1] - D.DIG.give[0] + 1))]]);
-    W.nearTo(at, { t: 'fx', k: 'dig', id: k, pos: r3(at), n: h.n, by: p.id }, 90);
+    const s = p.inv[p.hot = num(m.h, 0, 7, p.hot) | 0], tool = s && ITEMS[s.i].tool, fill = !!m.fill; if (!tool || !tool.dig || !vec(m.at)) return 'You need a shovel';
+    if (W.t < (p.swingAt || 0)) return 'Too soon'; const pl = W.planets[p.planet], at = new Vector3().fromArray(m.at); if (at.distanceTo(p.pos) > D.REACH + 1.5) return 'Too far away'; const d = at.sub(pl.center).normalize().clone(); pl.pointOn(d, 0, at);
+    p.swingAt = W.t + tool.rate * 0.8; W.nearTo(p.pos, { t: 'fx', k: 'swing', by: p.id }, 60, p.id); const err = checkDig(W.place, pl, at, fill); if (err) return err;
+    const G = D.DIG, sandy = pl.sandy(at); let id = pl.digNear(d.x, d.y, d.z, fill ? G.r : 0.75), o = id == null ? null : pl.digs.get(id);
+    if (fill) { const with_ = ['dirt', 'sand'].find(i => count(p.inv, i) >= G.fill); if (!o) return 'Nothing to fill in here'; if (!with_) return `Needs ${G.fill} dirt or sand`; take(p.inv, with_, G.fill); p.dirty = true; W.setDig(pl, id, o, o.k - G.step, { by: p.id, s: with_, up: 1 }); return; }
+    if (!o) { id = W.nextId++; const r = n => Math.round(n * 1e7) / 1e7; o = { x: r(d.x), y: r(d.y), z: r(d.z), k: 0 }; }
+    W.setDig(pl, id, o, o.k + G.step, { by: p.id, s: sandy ? 'sand' : 'dirt' }); const got = [sandy ? ['sand', G.give[0] + Math.floor(Math.random() * (G.give[1] - G.give[0] + 1))] : ['dirt', G.dirt]]; if (!sandy && Math.random() < 0.2) got.push(['stone', 1]); W.award(p, got);
+    if (pl.digs.size > G.cap) { const [old, q] = pl.digs.entries().next().value; W.setDig(pl, old, q, 0); }
   },
   fire(W, p, m) {
     const s = p.inv[p.hot = num(m.h, 0, 7, p.hot) | 0], g = s && ITEMS[s.i].gun; if (!g || !vec(m.o) || !vec(m.d)) return 'No weapon';
@@ -507,6 +521,7 @@ export function showPlants(q) { q.st = { ...q.st, g: q.pl.map(x => x ? [x.c, Mat
 World.prototype.trace = function (o, d, max, by) {
   let best = { t: max }; const hit = rayStructs(this.structs.values(), o, d, max, null, b => b.part !== 'ladder'); if (hit) best = { t: hit.t, piece: hit };
   const planet = this.nearPlanet(o); if (planet.groundAt(o).alt < 160) { let t = 0; const p = new Vector3(); while (t < best.t) { p.copy(o).addScaledVector(d, t); const c = planet.groundAt(p).clear; if (c < 0.02) { best = { t, ground: true }; break; } t += Math.max(0.35, c * 0.55); } }
+  if (planet.sea) for (const g of planet.giants()) if (g.pos.distanceToSquared(o) < (best.t + 60) ** 2 && !this.goneMap.has(g.id)) { const t = hitTrunk(g, o, d, best.t); if (t >= 0) best = { t, ground: true }; }
   const sph = (c, r, tag, obj) => { v.copy(c).sub(o); const a = v.dot(d); if (a < 0 || a - r > best.t) return; const q = v.lengthSq() - a * a; if (q < r * r) { const t = a - Math.sqrt(r * r - q); if (tag === 'player' && t < 0.3) return; if (t < best.t) best = { t: Math.max(0, t), [tag]: obj }; } };
   for (const b of this.robots.values()) { if (b.pos.distanceToSquared(o) > (max + 5) ** 2 || (by && b.owner === by.id)) continue; const T = D.BOTS[b.type], u = planet.upAt(b.pos, w); const n = Math.max(1, Math.round(T.tall / (T.r * 1.6))); for (let i = 0; i < n; i++) sph(v2.copy(b.pos).addScaledVector(u, T.r + i * T.r * 1.5), T.r * 1.12, 'bot', b); }
   for (const q of this.players.values()) if (q.online && q !== by && !q.down && q.pos.distanceToSquared(o) < (max + 5) ** 2) { const u = planet.upAt(q.pos, w); sph(v2.copy(q.pos).addScaledVector(u, 0.5), 0.42, 'player', q); sph(v2.copy(q.pos).addScaledVector(u, 1.25), 0.42, 'player', q); }

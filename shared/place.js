@@ -1,6 +1,7 @@
 // Rules for where a building piece may go. The client uses this for the preview, the host to decide.
 import { Vector3, Quaternion } from '../vendor/three.core.min.js';
-import { PIECES, S, ROOTS } from './data.js';
+import { PIECES, S, H, ROOTS, DIG } from './data.js';
+import { girth, GIANT } from './planet.js';
 import { slotKey, supportedAt, freeClash, pushSphere, rayStructs } from './structure.js';
 
 const v = new Vector3(), w = new Vector3(), up = new Vector3(), q = new Quaternion();
@@ -29,6 +30,8 @@ export function checkPlace(env, spec) {
     if (d.rocket && s.kind !== 'rocket') return 'Goes on a rocket';
     if ((d.slot === 'wheel') && s.kind !== 'car') return 'Goes on a vehicle foundation';
     if (d.root === 'base' && spec.t === 'foundation' && !s.mobile) { const e = groundFit(env, s, p); if (e) return e; }
+    if (d.slot === 'floor' && !s.mobile) { let bad = false; s.toWorld(v.set(p.x * S, p.y * H, p.z * S), v); for (const g of env.planets[s.planet].giants()) if (!bad && g.pos.distanceToSquared(v) < 4900 && !env.gone(g.id)) { w.copy(v).sub(g.pos); const al = w.dot(g.dir); if (al < 60 && w.addScaledVector(g.dir, -al).length() < girth(g, al) * 0.75) bad = true; } if (bad) return 'The trunk is in the way'; }
+    if (spec.t === 'treeplat' && s.tree) { const tree = env.planets[s.planet].item(s.tree); if (!tree || tree.type !== 'giant') return 'Aim at a tree trunk'; s.toWorld(v.set(p.x * S, 0, p.z * S), v).sub(tree.pos); const al = v.dot(tree.dir); if (v.addScaledVector(tree.dir, -al).length() > girth(tree, al) + S * 3) return 'Too far from the trunk'; }
     return supportedAt(s, p);
   }
   // Starting something new
@@ -37,8 +40,8 @@ export function checkPlace(env, spec) {
   const g = planet.groundAt(pos), p0 = pos.clone(), u0 = up.clone();
   if (spec.t === 'treeplat') {
     const tree = spec.tree && planet.item(spec.tree); if (!tree || tree.kind !== 'tree' || env.gone(tree.id)) return 'Aim at a tree trunk';
-    if (g.clear < 1.4) return 'Aim higher up the trunk'; if (g.clear > 4.4 * tree.scale) return 'Aim lower on the trunk';
-    v.copy(p0).sub(tree.pos); v.addScaledVector(u0, -v.dot(u0)); if (v.length() > 0.4) return 'Aim at a tree trunk';
+    if (g.clear < 1.4) return 'Aim higher up the trunk'; const big = tree.type === 'giant'; if (g.clear > (big ? GIANT.deck : 4.4) * tree.scale) return 'Aim lower on the trunk';
+    v.copy(p0).sub(tree.pos); const al = v.dot(u0); v.addScaledVector(u0, -al); if (big ? Math.abs(v.length() - deckAt(tree, al)) > 0.3 : v.length() > 0.4) return 'Aim at a tree trunk';
     return pushSphere(env.structs.values(), p0.clone(), 1) ? 'Something is in the way' : null;
   }
   if (!ROOTS[spec.t] && d.slot !== 'free') return d.slot === 'edge' || d.slot === 'floor' ? 'Aim at a building. Start with a foundation' : 'Aim at a building it can attach to';
@@ -59,13 +62,15 @@ export function checkPlace(env, spec) {
   }
   return treeNear(env, planet, p0, u0, d.slot === 'free' ? 0.5 : 1.35);
 }
+// A platform on a giant tree sits against the bark: how far its middle is from the middle of the trunk.
+export const deckAt = (tree, y) => girth(tree, y) + S / 2 - 0.12;
 const inBounds = p => Array.isArray(p) && p.length === 3 && p.every(n => Number.isFinite(n) && Math.abs(n) < 150);
 
 function treeNear(env, planet, pos, u, r) {
   let bad = null;
   planet.eachNear(pos, 6, it => {
     if (bad || !it.r || env.gone(it.id)) return; const a = new Vector3().copy(it.pos).sub(pos); a.addScaledVector(u, -a.dot(u));
-    if (a.length() < r + it.r * it.scale * (it.kind === 'tree' ? 0.6 : 0.8)) bad = it.kind === 'tree' ? 'A tree is in the way' : 'A rock is in the way';
+    if (a.length() < r + (it.type === 'giant' ? girth(it, 1) : it.r * it.scale * (it.kind === 'tree' ? 0.6 : 0.8))) bad = it.kind === 'tree' ? 'A tree is in the way' : 'A rock is in the way';
   });
   return bad;
 }
@@ -81,5 +86,19 @@ export function seatFoundation(planet, pos, quat) {
   let hi = -1e9; const u = planet.upAt(pos, new Vector3());
   for (const x of [-1, 0, 1]) for (const z of [-1, 0, 1]) { v.set(x * S / 2, 0, z * S / 2).applyQuaternion(quat).add(pos); hi = Math.max(hi, -planet.groundAt(v).clear); }
   return pos.addScaledVector(u, hi + 0.1);
+}
+// May the shovel work here? Says why not. `at` is on the ground.
+export function checkDig(env, planet, at, fill) {
+  const d = planet.upAt(at, new Vector3()), base = planet.hBase(d.x, d.y, d.z), down = planet.sunk(d.x, d.y, d.z);
+  if (fill) { if (down < 0.06) return 'Nothing to fill in here'; }
+  else {
+    if (planet.sea && base < -1.2) return 'Too deep under water to dig'; if (down > DIG.deep - 0.1) return 'Solid rock. This is as deep as it goes';
+    const o = planet.digs.get(planet.digNear(d.x, d.y, d.z, 0.75)); if (o && o.k > DIG.steep - 0.05) return 'Too narrow. Dig beside it to go deeper';
+    const was = planet.raw; planet.raw = true; const flat = planet.normalAt(d, w).dot(d); planet.raw = was; if (flat < 0.72) return 'Too steep and rocky to dig';
+    const bad = treeNear(env, planet, at, d, 0.7); if (bad) return bad;
+  }
+  // Ground that holds a building up stays as it is.
+  for (const s of env.structs.values()) if (!s.mobile && s.pos.distanceTo(at) < s.radius + 4) for (const p of s.pieces.values()) { const sl = PIECES[p.t].slot; if (sl !== 'floor' && sl !== 'free') continue; s.piecePos(p, v).sub(at); const al = v.dot(d); if (al > 4 || al < -4) continue; if (v.addScaledVector(d, -al).length() < (sl === 'floor' ? S * 0.6 : 0.6) + DIG.r * 0.8) return 'Too close to a building'; }
+  return null;
 }
 export { rayStructs };

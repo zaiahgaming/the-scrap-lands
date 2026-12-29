@@ -1,7 +1,7 @@
 // Physics for cars, boats and rockets. The same code runs for the driver and on the host.
 import { Vector3, Quaternion } from '../vendor/three.core.min.js';
 import { PIECES, S } from './data.js';
-import { gravityAt, UP } from './planet.js';
+import { gravityAt, UP, girth, GIANT } from './planet.js';
 import { pieceLocal, pushSphere, rayStructs } from './structure.js';
 
 const V = () => new Vector3();
@@ -140,7 +140,7 @@ function sub(s, inp, env, dt) {
       p.copy(cell); p.y += 0.75; s.toWorld(p, p); b.copy(p); const ns = [];
       if (env.structs.length && pushSphere(env.structs, p, 1.05, { skip: s, normal: ns })) bump(s, p, b, ns);
       if (env.trees) for (const t of env.trees(s)) {
-        v.copy(p).sub(t.pos); const al = v.dot(PU); if (al < -2 || al > 6) continue; v.addScaledVector(PU, -al); const d = v.length(), rr = 1.05 + t.r * t.scale; if (d < rr && d > 1e-3) { v.multiplyScalar(1 / d); b.copy(p); p.addScaledVector(v, rr - d); bump(s, p, b, [v.clone()]); }
+        v.copy(p).sub(t.pos); const al = v.dot(PU); if (al < -2 || al > (t.type === 'giant' ? GIANT.tall * 0.9 : 6)) continue; v.addScaledVector(PU, -al); const d = v.length(), rr = 1.05 + girth(t, al); if (d < rr && d > 1e-3) { v.multiplyScalar(1 / d); b.copy(p); p.addScaledVector(v, rr - d); bump(s, p, b, [v.clone()]); }
       }
     }
   }

@@ -1,11 +1,11 @@
 // The player's side: input, movement, building, driving, and the link to the world.
 import * as T from 'three';
 import { World } from '../shared/world.js';
-import { makePlanets, gravityAt, UP } from '../shared/planet.js';
+import { makePlanets, gravityAt, UP, girth, hitTrunk, GIANT } from '../shared/planet.js';
 import { Structure, pushSphere, rayStructs, slotKey, SIDE, r3, rooms, cellAt } from '../shared/structure.js';
-import { checkPlace, seatFoundation, LIFT } from '../shared/place.js';
+import { checkPlace, checkDig, deckAt, seatFoundation, LIFT } from '../shared/place.js';
 import { stepVehicle, phys, rocketPower } from '../shared/vehicle.js';
-import { PIECES, ITEMS, S, H, REACH, ROOTS, BOTS, TIERS, pieceCost, pieceMaxHp, linkOk, LINKS, VERSION } from '../shared/data.js';
+import { PIECES, ITEMS, S, H, REACH, ROOTS, DIG, BOTS, TIERS, pieceCost, pieceMaxHp, linkOk, LINKS, VERSION } from '../shared/data.js';
 import { canPay } from '../shared/inv.js';
 import { clamp } from '../shared/noise.js';
 import { View, makeRig, animate, detail, itemModel, Geo } from './view.js';
@@ -56,7 +56,7 @@ fetch('info.json').then(r => r.ok ? r.json() : null).then(i => { if (i && i.mult
 
 function begin(m) {
   C.id = m.you; C.multi = m.multi; C.settings = m.settings; C.t = m.tm; C.tech = m.tech; C.raids = m.raid || []; C.planets = makePlanets(m.settings.seed, m.settings.size); C.place = { planets: C.planets, structs: C.structs, gone: id => goneSet.has(id) };
-  for (const id of m.gone) goneSet.add(id); for (const s of m.structs) C.structs.set(s.id, netStruct(s)); for (const l of m.links) C.links.set(l.id, l); for (const d of m.drops) C.drops.set(d.id, d); for (const p of m.players) C.players.set(p.id, { ...p }); view.setPlanets(C.planets);
+  if (m.digs) m.digs.forEach((l, i) => { for (const x of l) C.planets[i].setDig(...x); }); for (const id of m.gone) goneSet.add(id); for (const s of m.structs) C.structs.set(s.id, netStruct(s)); for (const l of m.links) C.links.set(l.id, l); for (const d of m.drops) C.drops.set(d.id, d); for (const p of m.players) C.players.set(p.id, { ...p }); view.setPlanets(C.planets);
   teleport(m.pos); P.fwd.fromArray(m.fwd); $('menu').hidden = true; $('hud').hidden = false; playing = true; applyPrefs(); lock(); last = performance.now();
   if (m.fresh) { ui.toast('Press E on loose sticks, stones, plants and scrap to collect them'); setTimeout(() => ui.toast('Right-click with the hammer to open the building menu. Tab opens crafting'), 5000); } if (C.multi && C.prefs.diag) ui.toast('Frame rate, ping and errors are shared with this host. Turn it off in Esc settings');
 }
@@ -78,6 +78,10 @@ const REC = {
   st(m) { C.structs.set(m.s.id, netStruct(m.s)); }, stx(m) { C.structs.delete(m.id); view.killStruct(m.id); if (P.on && P.on.id === m.id) P.on = null; },
   pc(m) { const s = C.structs.get(m.s); if (s) { s.pieces.set(m.p.id, m.p); s.touch(); } }, pcx(m) { const s = C.structs.get(m.s); if (s) { for (const id of m.ids) s.pieces.delete(id); s.touch(); } },
   ln(m) { C.links.set(m.l.id, m.l); }, lnx(m) { C.links.delete(m.id); view.unlink(m.id); }, belt(m) { const l = C.links.get(m.id); if (l) l.busy = m.i; },
+  dug(m) {
+    const pl = C.planets[m.p], at = pl.pointOn(v.fromArray(m.d), 0, V()); pl.setDig(m.id, ...m.d, m.k); view.dug(pl, at); if (!m.by || P.pos.distanceTo(at) > 90) return; const up = pl.upAt(at, V());
+    view.burst(at.addScaledVector(up, 0.1), 12, m.s === 'sand' ? '#c9b07c' : '#5d4630', m.up ? 1.6 : 2.6, 0.06, up); snd.play('step', at.toArray(), m.s === 'sand' || m.up ? 'sand' : 'grass'); if (m.by === C.id) { view.hit(0.2); if (!C.dugOnce && !m.up) { C.dugOnce = true; ui.toast(m.s === 'sand' ? 'Put sand in a Furnace with wood or charcoal to make glass' : 'Right-click with the shovel to fill ground in again'); } }
+  },
   gone(m) { goneSet.add(m.id); view.dirty = true; }, back(m) { for (const id of m.ids) goneSet.delete(id); view.dirty = true; }, drop(m) { C.drops.set(m.d.id, m.d); }, dropx(m) { C.drops.delete(m.id); }, rx(m) { C.robots.delete(m.id); },
   tp(m) { leaveSeat(); teleport(m.pos); }, toast(m) { ui.toast(m.m, m.k); if (m.k === 'bad') snd.play('alarm'); }, chat(m) { ui.chat(m); }, got(m) { ui.toast(m.l.map(([i, n]) => `+${n} ${ITEMS[i].n}`).join(', ')); snd.play('pick'); },
   ouch(m) { $('hurt').style.opacity = clamp(m.n / 25, 0.25, 0.9); setTimeout(() => $('hurt').style.opacity = 0, 120); view.jolt(clamp(m.n / 40, 0.15, 0.7)); snd.play('hurt'); }, raid(m) { C.raids = m.r; }, tech(m) { C.tech = m.tech; if (m.new) { ui.toast(`Technology unlocked: ${ui.techName(m.new)}`); snd.play('good'); } ui.refresh(); }, settings(m) { C.settings = m.settings; ui.refresh(); },
@@ -87,7 +91,6 @@ const REC = {
     const up = P.up, rig = m.id != null && view.bots.get(m.id) && view.bots.get(m.id).rig, man = m.by != null && view.people.get(m.by) && view.people.get(m.by).rig, close = p => clamp(1 - P.pos.distanceTo(v.fromArray(p)) / 16, 0, 1);
     if (m.k === 'wind') { if (rig) { rig.wind = m.d; snd.play('growl', C.robots.get(m.id).p); } return; } if (m.k === 'swing') { if (man) man.swing = 0; return; } if (m.k === 'shot' && man) man.shot = 0; if (m.k === 'zap' && rig) rig.shot = 0; if (m.k === 'slam' && rig) { rig.wind = 0; rig.atk = 0; view.jolt(close(m.pos) * (rig.kind === 'brute' ? 0.55 : 0.22)); } if (m.k === 'spark' && rig) rig.hurt = 1;
     if (m.k === 'boom') { view.jolt(close(m.pos) * 0.7); if (m.id != null && C.robots.has(m.id)) view.shatter(view.bots.get(m.id), C.planets[C.robots.get(m.id).pl]); } if (m.k === 'turret') { const s = C.structs.get(m.s), p = s && s.pieces.get(m.p); if (p) view.aimTurret(s, p, m.o, m.e); } if (m.k === 'chop' && view.swing < 0.6 && P.lastAim === m.id) view.hit(m.end ? 0.5 : 0.24); if (m.k === 'chop') { view.burst(v.fromArray(m.pos).addScaledVector(up, 0.8), m.end ? 26 : 9, { tree: '#9a7447', rock: '#8d8980', ore: '#a9c9d4', wreck: '#ffb45e' }[m.m], 3, 0.09, up); snd.play({ tree: 'chop', rock: 'stone', ore: 'stone' }[m.m] || 'clang', m.pos); if (m.end && m.m === 'tree') { const pl = C.planets[+m.id[0]], it = pl.item(m.id); if (it) view.fell(it, pl, P.pos); } }
-    else if (m.k === 'dig') { view.dig(m.id, m.pos, m.n, C.planets[+m.id[0]]); view.burst(v.fromArray(m.pos).addScaledVector(up, 0.1), 12, '#c9b07c', 2.6, 0.06, up); snd.play('step', m.pos, 'sand'); if (m.by === C.id) { view.hit(0.2); if (!C.dugOnce) { C.dugOnce = true; ui.toast('Put sand in a Furnace with wood or charcoal to make glass'); } } }
     else if (m.k === 'shot') { for (const e of m.e) { view.tracer(m.o, e, '#ffe2a0'); view.burst(e, 3, '#d8c7a0', 2, 0.04, up); } if (m.by !== C.id) snd.play('gun', m.o, m.g); else if (m.hit) snd.play('hit'); }
     else if (m.k === 'zap' || m.k === 'turret') { view.tracer(m.o, m.e, m.good || m.k === 'turret' ? '#8fe8ff' : '#ff6a4a'); view.burst(m.e, 4, '#ffb070', 2, 0.04, up); snd.play('zap', m.o); }
     else if (m.k === 'boom') { view.burst(m.pos, 40, '#ff9a3c', 6, 0.13, up); view.burst(m.pos, 16, '#4a4a4a', 4, 0.16, up); snd.play('boom', m.pos); } else if (m.k === 'break') { view.burst(m.pos, 22, '#8a6440', 4, 0.12, up); snd.play('crash', m.pos); } else if (m.k === 'spark') { view.burst(m.pos, 9, '#ffd27a', 4, 0.05, up); } else if (m.k === 'slam') snd.play('clang', m.pos);
@@ -97,15 +100,15 @@ const REC = {
 function receive(m) { const f = REC[m.t]; if (f) f(m); }
 
 // ---------- Input ----------
-let locked = false; const free = () => playing && !ui.open && !C.me.down;
-function lock() { try { const r = $('c').requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch { /* drag to look instead */ } } function unlock() { if (document.pointerLockElement) document.exitPointerLock(); mouse = false; }
+let locked = false, filling = false; const free = () => playing && !ui.open && !C.me.down;
+function lock() { try { const r = $('c').requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch { /* drag to look instead */ } } function unlock() { if (document.pointerLockElement) document.exitPointerLock(); mouse = filling = false; }
 function closePanel() { send({ t: 'close' }); ui.close(); lock(); } function resume() { ui.close(); lock(); }
 document.addEventListener('pointerlockchange', () => { const was = locked; locked = !!document.pointerLockElement; if (locked && ui.open) { unlock(); return; } if (was && !locked && playing && !ui.open && document.hasFocus()) { if (C.build) C.build = null; ui.pause(); saveNow(); } });
 addEventListener('mousemove', e => {
   if (!free() || (!locked && !(e.buttons & 1))) return; const k = 0.0021 * C.prefs.sens * (view.cam.fov / 75), dx = clamp(e.movementX, -300, 300), dy = clamp(e.movementY, -300, 300); P.fwd.applyAxisAngle(P.seat ? UP : P.up, -dx * k); P.pitch = clamp(P.pitch - dy * k * (C.prefs.invert ? -1 : 1), -1.53, 1.53); P.look.set(clamp(dx * 0.05, -1, 1), clamp(dy * 0.05, -1, 1));
 });
-$('c').addEventListener('mousedown', e => { if (!free()) return; snd.wake(); if (e.button === 2) { if (C.linkFrom) C.linkFrom = null; else if (C.held() === 'hammer' && !P.drive) { C.build = null; openBuild(); } return; } if (!locked) lock(); if (e.button === 0) { mouse = true; click(); } });
-addEventListener('mouseup', () => { mouse = false; }); addEventListener('contextmenu', e => e.preventDefault());
+$('c').addEventListener('mousedown', e => { if (!free()) return; snd.wake(); if (e.button === 2) { if (C.linkFrom) C.linkFrom = null; else if (C.held() === 'hammer' && !P.drive) { C.build = null; openBuild(); } else if (C.held() === 'shovel' && !P.drive) { filling = true; swing(true); } return; } if (!locked) lock(); if (e.button === 0) { mouse = true; click(); } });
+addEventListener('mouseup', () => { mouse = filling = false; }); addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (!free()) return; if (C.build && e.shiftKey) { turn(Math.sign(e.deltaY || e.deltaX)); return; } hot((C.hot + (e.deltaY > 0 ? 1 : 7)) % 8); }, { passive: true });
 addEventListener('blur', () => { keys.clear(); mouse = false; });
 function hot(i) { if (C.hot === i) return; C.hot = i; C.build = null; C.linkFrom = null; P.reload = 0; ui.refresh(); }
@@ -132,9 +135,9 @@ function click() {
   if (P.drive && !(d && d.gun)) return; if (C.build) { if (ghost && !ghost.err) { view.swing = 0; const g = ghost; ask({ t: 'build', t2: g.t, m: g.m, s: g.s, at: g.at, pos: g.pos.toArray(), quat: g.quat.toArray(), tree: g.tree }); } else { ui.toast(ghost ? ghost.err : 'Aim at a place to build', 'bad'); snd.play('no'); } return; }
   if (it === 'linker') { linkClick(); return; } if (d && d.gun) return; if (d && !d.tool) { send({ t: 'use', i: C.hot }); return; } swing();
 }
-function swing() {
+function swing(fill) {
   if (P.cool > 0) return; P.lastAim = aim && aim.item ? aim.item.id : null; const it = C.held(), tool = it && ITEMS[it].tool || { rate: 0.5 }; P.cool = tool.rate; view.swing = 0; snd.play('whoosh'); const g = aim;
-  if (it === 'shovel' && !g) { const at = groundAim(); if (at) { setTimeout(() => ask({ t: 'dig', h: C.hot, at: at.toArray() }), 260); return; } }
+  if (it === 'shovel' && (!g || fill)) { const at = groundAim(); if (at) setTimeout(() => ask({ t: 'dig', h: C.hot, at: at.toArray(), fill: !!fill }).then(x => { if (x.err) mouse = filling = false; }), 260); if (at || fill) return; }
   setTimeout(() => { if (!g) return; send(g.robot ? { t: 'swing', h: C.hot, b: g.robot.id } : g.player ? { t: 'swing', h: C.hot, pl: g.player.id } : g.item ? { t: 'swing', h: C.hot, id: g.item.id, n: undefined } : { t: 'swing', h: C.hot }); }, 170);
 }
 // Where the crosshair meets open ground, if it is in reach.
@@ -162,7 +165,7 @@ function findAim() {
   for (const r of C.robots.values()) if (r.pos.distanceToSquared(o) < 64) { const B = BOTS[r.k]; for (let h = 0.4; h < Math.max(0.8, B.tall); h += 0.6) sph(w.copy(r.pos).addScaledVector(P.up, h), B.r + 0.12, { robot: r }, REACH + 0.6); }
   for (const p of C.players.values()) if (p.id !== C.id && p.at) for (const h of p.dn ? [0.3] : [0.5, 1.2]) sph(w.copy(p.at).addScaledVector(P.up, h), 0.5, { player: p });
   for (const x of C.drops.values()) sph(w.fromArray(x.pos).addScaledVector(P.up, 0.15), 0.4, { drop: x });
-  for (const it of view.near) { if (goneSet.has(it.id)) continue; const tr = it.kind === 'tree'; if (tr) for (let h = 0.5; h < 3; h += 0.5) sph(w.copy(it.pos).addScaledVector(P.up, h), 0.42 * it.scale, { item: it }); else sph(w.copy(it.pos).addScaledVector(P.up, it.r ? 0.4 * it.scale : 0.15), it.r ? it.r * it.scale : 0.42, { item: it }); }
+  for (const it of view.near) { if (goneSet.has(it.id)) continue; const tr = it.kind === 'tree'; if (it.type === 'giant') { const t = hitTrunk(it, o, d, Math.min(bt, C.held() === 'hammer' ? 7 : REACH)); if (t >= 0) { bt = t; best = { t, item: it }; } } else if (tr) for (let h = 0.5; h < 3; h += 0.5) sph(w.copy(it.pos).addScaledVector(P.up, h), 0.42 * it.scale, { item: it }); else sph(w.copy(it.pos).addScaledVector(P.up, it.r ? 0.4 * it.scale : 0.15), it.r ? it.r * it.scale : 0.42, { item: it }); }
   aim = best;
 }
 const NAMES = { stick: 'sticks', pebble: 'stones', fern: 'plant fiber', plate: 'metal plate', gear: 'gear', spring: 'spring', pipe: 'pipe', coil: 'copper coil', board: 'circuit board', tire: 'tire', canister: 'canister', bracket: 'bracket', antenna: 'antenna', berry: 'berries', potato: 'potatoes', tomato: 'tomatoes', corn: 'corn' };
@@ -170,9 +173,9 @@ function prompt() {
   if (C.me.down) return C.me.down.why === 'air' ? `You ran out of oxygen and are unconscious.\n${C.multi ? 'A friend can bring you round with an Oxygen Can or food.' : ''} Press G to wake at your bed (${C.me.down.left})` : `You are down. ${C.multi ? 'A friend can revive you with food.\n' : ''}Press G to give up and wake at your bed (${C.me.down.left})`;
   if (C.build) { const g = ghost, cost = pieceCost(C.build, C.tier), miss = Object.entries(cost).filter(([i, n]) => ui.count(i) < n).map(([i, n]) => `${n - ui.count(i)} more ${ITEMS[i].n.toLowerCase()}`); return `${g && !g.err ? 'Click to place' : g ? g.err : 'Aim at the ground or a building'}\n${PIECES[C.build].n}: ${ui.cost(cost)}${miss.length ? `\nMissing ${miss.join(', ')}` : ''}\nR turns, right-click for the menu`; }
   if (P.seat) return ''; if (C.held() === 'linker') { const L = LINKS[C.linkKind]; return `${L.n} (${ui.cost(L.cost)}). R changes type\n${C.linkFrom ? 'Click the second machine' : aim && aim.piece ? `Click to start from ${PIECES[aim.piece.t].n}` : 'Click the first machine'}`; }
-  const g = aim; if (!g && C.held() === 'shovel') { const at = groundAim(); if (at) return P.planet.sandy(at) ? 'Click to dig sand' : 'No sand here. Try a beach or dry ground'; } if (!g) return P.planet.sea && P.planet.groundAt(P.pos).alt < 1.6 ? 'E  Drink, or fill a bottle' : C.held() === 'hammer' && !C.structs.size ? 'Right-click to build' : '';
+  const g = aim; if (!g && C.held() === 'shovel') { const at = groundAim(); if (at) { const no = checkDig(C.place, P.planet, at), back = checkDig(C.place, P.planet, at, true) ? '' : `\nRight-click to fill in (${DIG.fill} dirt or sand)`; return (no || `Click to dig ${P.planet.sandy(at) ? 'sand' : 'dirt'}`) + back; } } if (!g) return P.planet.sea && P.planet.groundAt(P.pos).alt < 1.6 ? 'E  Drink, or fill a bottle' : C.held() === 'hammer' && !C.structs.size ? 'Right-click to build' : '';
   if (g.player) return g.player.dn ? `E  Revive ${g.player.name} with food` : g.player.name; if (g.robot) return g.robot.k === 'trader' ? 'E  Trade' : g.robot.k === 'scrapbot' ? `E  ${g.robot.n}` : `${BOTS[g.robot.k].n}  ${g.robot.hp}%`; if (g.drop) return `E  Pick up ${g.drop.i ? `${g.drop.n} ${ITEMS[g.drop.i].n}` : 'bundle'}`;
-  if (g.item) { const i = g.item; if (i.kind === 'tree') return C.held() === 'hatchet' || C.held() === 'cutter' ? 'Click to chop' : 'Tree. A hatchet is best'; if (i.kind === 'rock' || i.kind === 'ore') return `${i.kind === 'ore' ? { titan: 'Titanium ore', crystal: 'Power crystal', ice: 'Ice' }[i.type] : 'Rock'}${C.held() === 'pickaxe' || C.held() === 'cutter' ? '. Click to break' : '. A pickaxe is best'}`; if (i.kind === 'wreck') return `Rocket wreckage${['pickaxe', 'cutter', 'hatchet'].includes(C.held()) ? '. Click to salvage' : '. A pickaxe can salvage it'}`; return `E  Take ${NAMES[i.type] || i.type}`; }
+  if (g.item) { const i = g.item; if (i.type === 'giant') return `Giant tree. Nothing can cut it down\n${P.trunk ? 'W climbs, look down or S to go down, Space lets go' : `Walk into it and hold W to climb${C.held() === 'hammer' ? '. Right-click for a Tree Platform' : ''}`}`; if (i.kind === 'tree') return C.held() === 'hatchet' || C.held() === 'cutter' ? 'Click to chop' : 'Tree. A hatchet is best'; if (i.kind === 'rock' || i.kind === 'ore') return `${i.kind === 'ore' ? { titan: 'Titanium ore', crystal: 'Power crystal', ice: 'Ice' }[i.type] : 'Rock'}${C.held() === 'pickaxe' || C.held() === 'cutter' ? '. Click to break' : '. A pickaxe is best'}`; if (i.kind === 'wreck') return `Rocket wreckage${['pickaxe', 'cutter', 'hatchet'].includes(C.held()) ? '. Click to salvage' : '. A pickaxe can salvage it'}`; return `E  Take ${NAMES[i.type] || i.type}`; }
   const p = g.piece, D = PIECES[p.t]; let s = p.t === 'door' ? `E  ${p.st && p.st.on ? 'Close' : 'Open'}` : p.t === 'seat' ? `E  ${g.s.of('seat')[0] === p ? 'Drive' : 'Ride'}` : p.t === 'planter' ? (p.st && p.st.g && p.st.g.some(x => x && x[1] >= 4) ? 'E  Harvest' : 'E  Plant or water') : D.act || D.use ? `E  ${D.n}` : C.held() === 'hammer' ? D.n : ''; if (C.held() === 'hammer') s += `\nX  Take apart   F  ${p.hp < pieceMaxHp(p.t, p.m | 0) ? `Repair (${Math.round(p.hp / pieceMaxHp(p.t, p.m | 0) * 100)}%)` : D.units && (p.m | 0) < 2 ? `Upgrade to ${TIERS[(p.m | 0) + 1].n}` : 'Repair'}`; return s;
 }
 
@@ -181,26 +184,32 @@ function findGhost() {
   const t = C.build, D = PIECES[t], o = eye(V()), d = dirNow(V()), m = D.units ? C.tier : 0; const cost = canPay(C.me.inv, pieceCost(t, m)) ? null : 'Not enough materials', near_ = [...C.structs.values()].filter(s => s.pos.distanceTo(P.pos) < s.radius + 9);
   const done = g => { g.t = t; g.m = m; g.err = checkPlace(C.place, { t, m, s: g.s, at: g.at, pos: g.pos.toArray(), quat: g.quat.toArray(), tree: g.tree, planet: P.planet.index }) || cost; ghost = g; };
   const rayGround = (max = 9) => { let k = 0; const g = {}; for (let i = 0; i < 60 && k < max; i++) { P.planet.groundAt(v.copy(o).addScaledVector(d, k), g); const c = D.root === 'boat' && P.planet.sea ? g.alt - Math.max(0, g.ground) : g.clear; if (c < 0.03) return v.clone(); k += Math.max(0.08, c * 0.6); } return null; };
-  if (t === 'treeplat') { const it = aim && aim.item && aim.item.kind === 'tree' ? aim.item : null; if (it) { const up = P.planet.upAt(it.pos, V()), hgt = v.copy(o).addScaledVector(d, aim.t).sub(it.pos).dot(up), pos = it.pos.clone().addScaledVector(up, hgt); done({ s: null, at: {}, pos, quat: q.clone().setFromUnitVectors(UP, up), tree: it.id }); return; } ghost = null; return; }
+  if (t === 'treeplat') { const it = aim && aim.item && aim.item.kind === 'tree' ? aim.item : null; if (it) { const up = P.planet.upAt(it.pos, V()), hgt = v.copy(o).addScaledVector(d, aim.t).sub(it.pos).dot(up), pos = it.pos.clone().addScaledVector(up, hgt), quat = q.clone().setFromUnitVectors(UP, up); let out = null;
+      if (it.type === 'giant') { out = v.copy(o).addScaledVector(d, aim.t).sub(it.pos).addScaledVector(up, -hgt).normalize().clone(); pos.addScaledVector(out, deckAt(it, hgt)); quat.setFromRotationMatrix(m4.makeBasis(V().crossVectors(up, out), up, out)); }
+      done({ s: null, at: {}, pos, quat, tree: it.id }); if (!out || !ghost.err || ghost.err === cost) return; }
+    else ghost = null; if (!near_.some(onGiant)) return; const g0 = ghost; joinDeck(); ghost ||= g0; return; }
   if (D.slot === 'free') {
     const h = rayStructs(near_, o, d, 8, null, x => PIECES[x.p.t].slot === 'floor'); const g = rayGround(h ? h.t : 8); const yaw = C.rot * Math.PI / 8;
     if (h && !g) { if (h.n.dot(v.copy(UP).applyQuaternion(h.s.quat)) < 0.7) { ghost = null; return; } const l = h.s.toLocal(v.copy(o).addScaledVector(d, h.t), V()); const f = h.s.dirToLocal(P.seat ? d : P.fwd, w), base = Math.round((Math.atan2(-f.x, -f.z)) / (Math.PI / 8)) * Math.PI / 8; const p = [Math.round(l.x * 8) / 8, Math.round(l.y * 1000) / 1000, Math.round(l.z * 8) / 8]; const p0 = h.p; p[1] = p0.y * H; done({ s: h.s.id, at: { p, r: base + yaw, on: slotKey(p0) }, pos: h.s.toWorld(v.fromArray(p), V()), quat: h.s.quat.clone().multiply(new T.Quaternion().setFromAxisAngle(UP, base + yaw)) }); return; }
     if (g) { newAt(g, yaw); return; } ghost = null; return;
   }
+  joinDeck(); function joinDeck() {
   // Snap: gather every open socket near the crosshair and take the closest.
   const c = new Map(), add = (s, at, lift = 0) => { const pc = { id: -1, t, ...at }, k = `${s.id}|${slotKey(pc)}`; if (c.has(k) || s.has(slotKey(pc))) return; const pos = s.piecePos(pc, V()), mid = v.copy(pos).addScaledVector(P.up, lift).sub(o), al = mid.dot(d); if (al < 0.3 || al > 9) return; const off = Math.sqrt(Math.max(0, mid.lengthSq() - al * al)); if (off < 1.7) c.set(k, { s, at, pos, score: off + al * 0.09 }); };
   const r4 = ((C.rot % 4) + 4) % 4;
   for (const s of near_) for (const p of s.pieces.values()) {
     const sl = PIECES[p.t].slot, { x, y, z } = p, fl = sl === 'floor';
-    if (D.slot === 'floor') { if (fl && (D.root ? s.kind === D.root && y === 0 : y > 0)) for (const [i, j] of SIDE) add(s, { x: x + i, y, z: z + j, r: D.turn ? r4 : 0 }); if (!D.root && sl === 'edge') { add(s, { x, y: y + 1, z, r: D.turn ? r4 : 0 }); add(s, { x: p.d ? x : x - 1, y: y + 1, z: p.d ? z - 1 : z, r: D.turn ? r4 : 0 }); } }
+    if (D.slot === 'floor') { if (fl && (t === 'treeplat' ? onGiant(s) && y === 0 : D.root ? s.kind === D.root && y === 0 : y > 0)) for (const [i, j] of SIDE) add(s, { x: x + i, y, z: z + j, r: D.turn ? r4 : 0 }); if (!D.root && sl === 'edge') { add(s, { x, y: y + 1, z, r: D.turn ? r4 : 0 }); add(s, { x: p.d ? x : x - 1, y: y + 1, z: p.d ? z - 1 : z, r: D.turn ? r4 : 0 }); } }
     else if (D.slot === 'edge') { const L = t === 'propeller' ? -0.4 : 1.2, r = C.rot & 1; if (fl) { if (t !== 'propeller') { add(s, { x, y, z, d: 0, r }, L); add(s, { x: x + 1, y, z, d: 0, r }, L); } add(s, { x, y, z, d: 1, r: t === 'propeller' ? 1 : r }, L); add(s, { x, y, z: z + 1, d: 1, r: t === 'propeller' ? 0 : r }, L); } else if (sl === 'edge' && t !== 'propeller') add(s, { x, y: y + 1, z, d: p.d, r }, L); }
     else if (D.slot === 'stairs' && fl) add(s, { x, y, z, r: r4 }, 0.8); else if (D.slot === 'ladder' && fl) { for (let r = 0; r < 4; r++) { add(s, { x, y, z, r }, 1.2); const [i, j] = SIDE[r]; add(s, { x: x + i, y: y - 1, z: z + j, r: (r + 2) % 4 }, 1.6); } } else if (D.slot === 'ladder' && sl === 'ladder') add(s, { x, y: y - 1, z, r: p.r }, 1.2);
     else if (D.slot === 'wheel' && fl) for (const e of [1, -1]) add(s, { x, y, z, d: e }); else if (D.slot === 'under' && fl) add(s, { x, y, z }, -0.4);
   }
   let first = null; for (const x of [...c.values()].sort((i, j) => i.score - j.score).slice(0, 8)) { const g = { s: x.s.id, at: x.at, pos: x.pos, quat: x.s.quat.clone().multiply(new T.Quaternion().setFromAxisAngle(UP, yawOf({ t, ...x.at }))) }; done(g); if (!g.err || g.err === cost) return; first ||= g; }
-  if (D.root) { const g = rayGround(); if (g) { newAt(g, C.rot * Math.PI / 12); if (!ghost.err || ghost.err === cost || !first) return; } } ghost = first;
+  if (D.root && t !== 'treeplat') { const g = rayGround(); if (g) { newAt(g, C.rot * Math.PI / 12); if (!ghost.err || ghost.err === cost || !first) return; } } ghost = first;
+  }
   function newAt(pos, yaw) { const up = P.planet.upAt(pos, V()), f = V().copy(P.fwd).addScaledVector(up, -P.fwd.dot(up)).normalize(), rt = V().crossVectors(f, up); const quat = new T.Quaternion().setFromRotationMatrix(m4.makeBasis(rt, up, f.negate())).multiply(new T.Quaternion().setFromAxisAngle(UP, yaw)); if (t === 'foundation') seatFoundation(P.planet, pos, quat); else if (LIFT[t]) pos.addScaledVector(up, LIFT[t]); done({ s: null, at: {}, pos, quat }); }
 }
+const onGiant = s => !!s.tree && s.tree.endsWith('/g');
 const yawOf = p => { const sl = PIECES[p.t].slot; return sl === 'edge' ? (p.d === 0 ? Math.PI / 2 : 0) + (p.r ? Math.PI : 0) : sl === 'wheel' ? (p.d > 0 ? 0 : Math.PI) : (p.r || 0) * Math.PI / 2; };
 
 // ---------- Walking, swimming, climbing ----------
@@ -211,18 +220,27 @@ function walk(dt) {
   const ship = P.on && P.on.kind === 'rocket' && P.planet.groundAt(P.pos, G).clear > 12 ? P.on : null; if (ship) { v.copy(UP).applyQuaternion(ship.quat); grav.copy(v).multiplyScalar(-9.5); } else P.planet.upAt(P.pos, v); P.up.lerp(v, ship ? Math.min(1, dt * 6) : 1).normalize(); P.fwd.addScaledVector(P.up, -P.fwd.dot(P.up)); if (P.fwd.lengthSq() < 1e-6) P.fwd.set(P.up.y, P.up.z, P.up.x).cross(P.up); P.fwd.normalize();
   const right = a.crossVectors(P.fwd, P.up), fz = (k('KeyW') ? 1 : 0) - (k('KeyS') ? 1 : 0), fx = (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0); wish.set(0, 0, 0).addScaledVector(P.fwd, fz).addScaledVector(right, fx); if (wish.lengthSq()) wish.normalize(); const run = k('ShiftLeft') || k('ShiftRight'); P.planet.groundAt(P.pos, G);
   const swam = P.swim; P.swim = P.planet.sea && G.alt < -1.05 && !(P.on && roomDry()); if (P.swim && !swam && P.vel.dot(P.up) < -1.5) snd.play('splash'); const slow = C.me.down ? 0 : 1; const steps = Math.max(1, Math.min(5, Math.ceil(P.vel.length() * dt / 0.25))), h = dt / steps; let hold = (!wish.lengthSq() || !slow) && !P.swim && !P.climb && !k('Space') && P.planet.normalAt(v.copy(P.pos).sub(P.planet.center).normalize(), w).dot(v) > (P.on ? -2 : 0.6);
+  if (P.letGo > 0) P.letGo -= dt; if (!fz) P.noClimb = false; const down = fz < 0 || P.pitch < -0.5, through = deckBy(list, P.climb && fz && down); let solid = through ? list.filter(s => s !== through) : list;
+  if (P.wasIn && !through && P.trunk && !down) P.noClimb = true; P.wasIn = !!through; // up through the deck: stand on it
   for (let i = 0; i < steps; i++) {
     if (P.swim) { const d = dirNow(b); wish.set(0, 0, 0).addScaledVector(d, fz).addScaledVector(right, fx); if (k('Space')) wish.addScaledVector(P.up, 1); if (k('KeyC')) wish.addScaledVector(P.up, -1); if (wish.lengthSq() > 1) wish.normalize(); P.vel.addScaledVector(v.copy(wish).multiplyScalar(run ? 5.4 : 3.6).sub(P.vel), Math.min(1, h * 3)); if (G.alt > -1.3 && P.vel.dot(P.up) > 0 && !k('Space')) P.vel.addScaledVector(P.up, -P.vel.dot(P.up)); if (!wish.lengthSq() && G.alt < -1.2) P.vel.addScaledVector(P.up, h * 0.7); P.ground = false; }
     else {
-      const sp = (run && fz > 0 ? 7.2 : 4.4) * slow, vu = P.vel.dot(P.up); v.copy(P.vel).addScaledVector(P.up, -vu); w.copy(wish).multiplyScalar(sp).sub(v); if (P.ground) P.vel.addScaledVector(w, Math.min(1, h * 11)); else if (wish.lengthSq()) P.vel.addScaledVector(w, Math.min(1, h * 1.6 * (v.dot(wish) > sp ? 0.1 : 1)));
-      if (P.climb && fz) { P.vel.addScaledVector(P.up, (P.pitch < -0.5 ? -3 : 3.2) - P.vel.dot(P.up)); } else P.vel.addScaledVector(grav, h); if (P.ground && k('Space') && slow) { P.vel.addScaledVector(P.up, 4.9 - Math.min(0, P.vel.dot(P.up))); P.ground = false; P.jumped = 0.2; snd.play('step', null, surface(P, C, G)); }
+      const sp = (run && fz > 0 ? 7.2 : 4.4) * slow, vu = P.vel.dot(P.up); v.copy(P.vel).addScaledVector(P.up, -vu); w.copy(wish).multiplyScalar(sp).sub(v); if (P.ground || P.trunk) P.vel.addScaledVector(w, Math.min(1, h * 11)); else if (wish.lengthSq()) P.vel.addScaledVector(w, Math.min(1, h * 1.6 * (v.dot(wish) > sp ? 0.1 : 1)));
+      if (P.trunk && !P.ground && k('Space')) { P.letGo = 0.5; P.vel.addScaledVector(P.fwd, -2.5).addScaledVector(P.up, 1.5); P.trunk = null; P.climb = false; }
+      if (P.climb && fz && !P.noClimb && !(down && G.clear < 0.3)) P.vel.addScaledVector(P.up, (down ? -3 : 3.2) - P.vel.dot(P.up)); else if (P.trunk && !P.ground && !fz && !P.deck) P.vel.addScaledVector(P.up, -P.vel.dot(P.up)); else P.vel.addScaledVector(grav, h); if (P.ground && k('Space') && slow) { P.vel.addScaledVector(P.up, 4.9 - Math.min(0, P.vel.dot(P.up))); P.ground = false; P.jumped = 0.2; snd.play('step', null, surface(P, C, G)); }
     }
     // Feet grip the ground: with no keys held, gravity must not creep you down a slope or off a sloping roof.
     if (hold) { v.copy(P.vel).addScaledVector(P.up, -P.vel.dot(P.up)); hold = P.ground && v.lengthSq() < 0.25; if (hold) { P.vel.sub(v); was.copy(P.pos); } }
-    P.pos.addScaledVector(P.vel, h); collide(list, h, fz || fx);
+    P.pos.addScaledVector(P.vel, h); collide(solid, h, fz || fx);
     if (hold && P.ground) { v.copy(P.pos).sub(was); v.addScaledVector(P.up, -v.dot(P.up)); if (v.lengthSq() < 1.6e-5) P.pos.sub(v); v.copy(P.vel).addScaledVector(P.up, -P.vel.dot(P.up)); if (v.lengthSq() < 0.25) P.vel.sub(v); }
   }
   P.jumped = Math.max(0, (P.jumped || 0) - dt); const sp = v.copy(P.vel).addScaledVector(P.up, -P.vel.dot(P.up)).length(); P.speed = P.ground ? sp : 0; P.bob += P.speed * dt * 2.1; if (P.ground && Math.floor(P.bob / Math.PI) !== P.stepN) { P.stepN = Math.floor(P.bob / Math.PI); if (sp > 1) snd.play('step', null, surface(P, C, G)); }
+}
+// Climbing a trunk goes through the treehouse decks around it. Returns the building to pass through, and notes a deck just underfoot.
+function deckBy(list, going) {
+  P.deck = false; if (!P.trunk) return null; let pass = null;
+  for (const s of list) if (s.tree === P.trunk.id) { s.toLocal(P.pos, w); for (const [i, j] of [[0, 0], [0.34, 0], [-0.34, 0], [0, 0.34], [0, -0.34]]) for (let y = Math.floor(w.y / H); y < w.y / H + 1; y++) if (s.has(`f:${Math.round((w.x + i) / S)},${y},${Math.round((w.z + j) / S)}`)) { const gap = y * H - w.y; if (gap > 0.03 && gap < 1.95 || going && gap <= 0.03 && gap > -0.35) pass = s; else if (gap <= 0.03 && gap > -1.3) P.deck = true; } }
+  return pass;
 }
 const roomDry = () => { const id = rooms(P.on).cell.get(cellAt(P.on.toLocal(P.pos, v))); return id && id !== 'out'; };
 function collide(list, h, moving) {
@@ -233,7 +251,14 @@ function collide(list, h, moving) {
     if (wall && y < 0.5 && moving && (P.ground || P.swim) && !climb) { const lift = P.pos.clone().addScaledVector(P.up, 0.62).addScaledVector(wish, 0.14); if (![0.34, 0.9, 1.42].some(k => pushSphere(list, w.copy(lift).addScaledVector(P.up, k), 0.32))) { P.pos.addScaledVector(P.up, Math.min(0.62, h * 7)); floor = true; continue; } }
     P.pos.add(c).sub(was); for (const x of hit) { const rel = x.s.mobile && P.on !== x.s ? x.s.velAt(P.pos, w) : w.set(0, 0, 0), vn = P.vel.dot(x.n) - rel.dot(x.n); if (vn < 0) P.vel.addScaledVector(x.n, -vn); }
   }
-  for (const it of view.near) if (it.r && !goneSet.has(it.id)) { v.copy(P.pos).sub(it.pos); const al = v.dot(P.up), rr = 0.3 + it.r * it.scale * (it.kind === 'tree' ? 0.8 : 0.85); if (al > (it.kind === 'tree' ? 6 : it.scale * 0.85) || al < -2) continue; v.addScaledVector(P.up, -al); const d = v.length(); if (d < rr && d > 1e-4) { v.multiplyScalar(1 / d); P.pos.addScaledVector(v, rr - d); const n = P.vel.dot(v); if (n < 0) P.vel.addScaledVector(v, -n); } }
+  let trunk = null;
+  for (const it of view.near) if (it.r && !goneSet.has(it.id)) {
+    v.copy(P.pos).sub(it.pos); const big = it.type === 'giant', al = v.dot(P.up), rr = 0.3 + (big ? girth(it, al) : it.r * it.scale * (it.kind === 'tree' ? 0.8 : 0.85)); if (al > (big ? GIANT.tall * it.scale : it.kind === 'tree' ? 6 : it.scale * 0.85) || al < -2) continue; v.addScaledVector(P.up, -al); const d = v.length(); if (d < 1e-4) continue; v.multiplyScalar(1 / d);
+    // Bark can be climbed: walk into it to take hold, and stay on until you let go.
+    if (big && !(P.letGo > 0) && !P.swim && al < GIANT.climb * it.scale) { const on = P.trunk === it && !P.ground; if (d < rr + (on ? 0.3 : 0.05) && (on || moving && P.fwd.dot(v) < -0.6)) { trunk = it; climb = true; if (on && d > rr) P.pos.addScaledVector(v, rr - d); } }
+    if (d < rr) { P.pos.addScaledVector(v, rr - d); const n = P.vel.dot(v); if (n < 0) P.vel.addScaledVector(v, -n); }
+  }
+  P.trunk = trunk;
   P.climb = climb; P.planet.groundAt(P.pos, G); const stick = P.ground && !P.jumped && !touch && G.clear < 0.35 && vn0 <= 0.5; if (G.clear <= 0.01 || stick) { P.pos.addScaledVector(P.up, -G.clear); floor = true; const n = P.planet.normalAt(w.copy(P.pos).sub(P.planet.center).normalize(), a), vn = P.vel.dot(n); if (vn < 0 || stick) P.vel.addScaledVector(n, -vn); }
   if (floor && !P.ground && vn0 < -14 && !P.swim) send({ t: 'fall', d: (-vn0 - 14) * 7 }); if (P.swim) floor = false; if (floor && vn0 > 0.6 && P.jumped > 0) floor = false; if (floor && !P.ground && vn0 < -2.5) { P.dipV = Math.max(-3.2, vn0 * 0.3); snd.play('step', null, surface(P, C, G)); if (vn0 < -9) view.jolt(0.35); } P.ground = floor;
   // Riding on something that moves: keep its speed when stepping on or off
@@ -287,7 +312,7 @@ function frame(now) {
   const stop = !C.multi && ui.paused; if (!stop) {
     if (world) { simAcc += dt; while (simAcc >= 0.05) { world.tick(0.05); simAcc -= 0.05; } } C.t += 0; P.cool -= dt; P.reload -= dt; vehicles(dt); if (!P.seat) walk(dt);
     sendAcc += dt; if (sendAcc > 0.08) { sendAcc = 0; const f = P.seat ? v.copy(P.fwd).applyQuaternion(P.seat.s.quat) : P.fwd; send({ t: 'move', pos: r3(P.pos), f: r3(f), pi: P.pitch, h: C.hot, an: P.seat ? 0 : P.swim ? 1 : P.climb ? 2 : P.reload > 0 ? 3 : !P.ground ? 4 : 0, on: P.on ? P.on.id : null }); }
-    aimAcc += dt; if (aimAcc > 0.05) { aimAcc = 0; findAim(); if (C.build && free()) findGhost(); else ghost = null; view.showGhost(ghost); } if (mouse && free() && !C.build) { const it = C.held(), d = it && ITEMS[it]; if (d && d.gun) shoot(); else if (!P.drive && (!d || (d.tool && !d.tool.link))) swing(); }
+    aimAcc += dt; if (aimAcc > 0.05) { aimAcc = 0; findAim(); if (C.build && free()) findGhost(); else ghost = null; view.showGhost(ghost); } if (mouse && free() && !C.build) { const it = C.held(), d = it && ITEMS[it]; if (d && d.gun) shoot(); else if (!P.drive && (!d || (d.tool && !d.tool.link))) swing(); } if (filling && free() && C.held() === 'shovel' && !P.drive) swing(true);
   }
   others(dt); { const h = Math.min(dt, 0.033); P.dipV = (P.dipV || 0) + (-(P.dip || 0) * 170 - (P.dipV || 0) * 19) * h; P.dip = (P.dip || 0) + P.dipV * h; } const e = eye(V()), d = dirNow(V()), up = P.up; if (P.third && P.seat) { const R = P.seat.s.radius * 1.6 + 5; e.addScaledVector(up, 1.5); let k = R; while (k > 2 && P.planet.groundAt(v.copy(e).addScaledVector(d, -k)).clear < 0.5) k -= 0.5; e.addScaledVector(d, -k); } if (P.ground) e.addScaledVector(up, Math.abs(Math.sin(P.bob * 0.5)) * Math.min(P.speed, 7) * 0.006); if (!P.seat) e.addScaledVector(up, P.dip); if (C.me.down) e.addScaledVector(up, -1.2);
   a.crossVectors(d, up).normalize(); b.crossVectors(a, d); view.cam.position.copy(e); view.cam.quaternion.setFromRotationMatrix(m4.makeBasis(a, b, v.copy(d).negate())); view.shake(dt); P.look.multiplyScalar(Math.exp(-dt * 8));

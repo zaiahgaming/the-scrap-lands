@@ -12,7 +12,7 @@ export const ITEMS = {
   wood: I('Wood', 'mat'), stone: I('Stone', 'mat'), fiber: I('Plant Fiber', 'mat'),
   scrap: I('Scrap Metal', 'mat'), panel: I('Sheet Panel', 'mat'), gear: I('Gear', 'mat'), spring: I('Spring', 'mat'),
   wire: I('Copper Wire', 'mat'), circuit: I('Circuit Board', 'mat'), rubber: I('Rubber', 'mat'),
-  coal: I('Charcoal', 'mat'), metal: I('Metal Bar', 'mat'), glass: I('Glass', 'mat'), sand: I('Sand', 'mat'),
+  coal: I('Charcoal', 'mat'), metal: I('Metal Bar', 'mat'), glass: I('Glass', 'mat'), sand: I('Sand', 'mat'), dirt: I('Dirt', 'mat', { desc: 'Right-click with a shovel to fill in dug ground.' }),
   titan: I('Titanium Ore', 'mat'), crystal: I('Power Crystal', 'mat'), ice: I('Ice', 'mat'), alloy: I('Alloy Plate', 'mat'),
   cloth: I('Cloth', 'mat'), biofuel: I('Biofuel', 'mat', { stack: 50 }),
   // Food and drink: f food, w water, h health
@@ -33,7 +33,7 @@ export const ITEMS = {
   hammer: I('Hammer', 'tool', { stack: 1, tool: { build: true, tree: 0.5, rock: 0.5, wreck: 0.5, dmg: 9, rate: 0.55 }, desc: 'Right-click to open the building menu.' }),
   hatchet: I('Hatchet', 'tool', { stack: 1, tool: { tree: 1.5, rock: 0.3, wreck: 0.6, dmg: 16, rate: 0.6 }, desc: 'Fells trees.' }),
   pickaxe: I('Pickaxe', 'tool', { stack: 1, tool: { tree: 0.4, rock: 1.5, wreck: 1, dmg: 14, rate: 0.65 }, desc: 'Breaks rock and ore.' }),
-  shovel: I('Shovel', 'tool', { stack: 1, tool: { dig: true, tree: 0.3, rock: 0.3, wreck: 0.3, dmg: 15, rate: 0.75 }, desc: 'Digs sand on beaches and dry ground. Melt sand in a Furnace to make glass.' }),
+  shovel: I('Shovel', 'tool', { stack: 1, tool: { dig: true, tree: 0.3, rock: 0.3, wreck: 0.3, dmg: 15, rate: 0.75 }, desc: 'Click to dig, right-click to fill in again. Beaches and dry ground give sand, which a Furnace melts into glass.' }),
   cutter: I('Salvage Cutter', 'tool', { stack: 1, tool: { tree: 3, rock: 3, wreck: 3.2, dmg: 24, rate: 0.5 }, desc: 'Powered saw. Good at everything, best on wreckage.' }),
   linker: I('Link Tool', 'tool', { stack: 1, tool: { link: true, tree: 0.2, rock: 0.2, wreck: 0.2, dmg: 5, rate: 0.6 }, desc: 'Click two machines to join them. R changes between wire, signal, pipe and conveyor.' }),
   lamp_hand: I('Hand Lamp', 'tool', { stack: 1, tool: { light: true, tree: 0.2, rock: 0.2, wreck: 0.2, dmg: 5, rate: 0.6 }, desc: 'Lights the way while you hold it.' }),
@@ -92,7 +92,7 @@ export const TIERS = [
 const P = (n, cat, slot, x) => ({ n, cat, slot, hp: 200, ...x });
 export const PIECES = {
   foundation: P('Foundation', 'base', 'floor', { units: 12, hp: 420, root: 'base', seal: true, desc: 'The start of a base. Goes on the ground or beside another foundation.' }),
-  treeplat: P('Tree Platform', 'base', 'floor', { cost: { wood: 24, fiber: 6 }, hp: 320, root: 'base', tree: true, desc: 'Aim at a tree trunk to start a treehouse there.' }),
+  treeplat: P('Tree Platform', 'base', 'floor', { cost: { wood: 24, fiber: 6 }, hp: 320, root: 'base', tree: true, desc: 'Aim at a tree trunk to start a treehouse. On a giant tree, more platforms can join on around it.' }),
   floor: P('Floor / Ceiling', 'base', 'floor', { units: 8, seal: true, desc: 'Rests on walls, or reaches out up to 3 cells.' }),
   wall: P('Wall', 'base', 'edge', { units: 8, hp: 260, seal: true }),
   window: P('Window', 'base', 'edge', { units: 7, extra: { glass: 1 }, seal: true, desc: 'Lets light in, keeps the weather out.' }),
@@ -180,8 +180,8 @@ export const COOK = {
   fire: { potato: ['baked_potato', 9], corn: ['roast_corn', 9], dirty_water: ['clean_water', 8], wood: null },
   smelt: { scrap: ['metal', 5, 2], sand: ['glass', 5], titan: ['alloy', 7, 2], wood: ['coal', 6] },
 };
-// Shovel: [least, most] sand a dig, digs before a spot is used up, and seconds until it fills in again.
-export const DIG = { give: [2, 4], max: 6, back: 900, cell: 1.4 };
+// Shovel: [least, most] sand a dig, dirt a dig, how wide and deep each dig is, how deep one narrow hole can go, how deep solid rock lies, what filling in costs, and how many spots one planet keeps.
+export const DIG = { give: [2, 4], dirt: 3, r: 1.5, step: 0.4, steep: 1.6, deep: 3.2, fill: 3, cap: 5000 };
 export const FUEL = { coal: 60, wood: 22, biofuel: 90 };
 export const PRESS = { fiber: 1, berries: 1.2, potato: 2, corn: 2.4, tomato: 1.6, wood: 0.7 };
 

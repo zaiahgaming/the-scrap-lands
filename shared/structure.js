@@ -179,7 +179,7 @@ export function supportedAt(s, p) {
     if (d.root) {
       if (y !== 0) return 'Foundations stay on the ground level';
       if (d.root !== s.kind) return s.mobile ? 'Use the same kind of foundation' : 'That foundation is for a vehicle';
-      if (p.t === 'treeplat') return 'Aim at a tree trunk';
+      if (p.t === 'treeplat' && !(s.tree && s.tree.endsWith('/g'))) return 'Aim at a tree trunk';
       for (const [a, b] of SIDE) if (get(`f:${x + a},0,${z + b}`) === 0) return null;
       return 'Must touch another foundation';
     }
