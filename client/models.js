@@ -1,6 +1,7 @@
 // Every model is built from simple solids with vertex colours, merged into one mesh.
 import * as T from 'three';
 import { S, H, PIECES } from '../shared/data.js';
+import { tree } from './trees.js';
 import { rock, ore, scrap, PARTS } from './nature.js';
 import { device, TURN, at, tube, blade } from './devices.js';
 
@@ -27,7 +28,7 @@ export class Geo {
     const P = g.attributes.position.array, N = g.attributes.normal.array, U = this.tile !== null && g.attributes.uv.array; col.set(c);
     // Leaves are lit as one soft round crown rather than as separate cards.
     if (this.ctr) for (let i = 0; i < P.length; i += 3) { const a = P[i] - this.ctr[0], b = P[i + 1] - this.ctr[1], d = P[i + 2] - this.ctr[2], l = Math.hypot(a, b, d) || 1; N[i] = a / l; N[i + 1] = b / l; N[i + 2] = d / l; }
-    for (let i = 0; i < P.length / 3; i++) if (U) this.t.push((this.tile % 2 + 0.01 + U[i * 2] * 0.98) / 2, ((this.tile >> 1) + 0.01 + U[i * 2 + 1] * 0.98) / 2); else this.t.push(0.75, 0.75);
+    for (let i = 0; i < P.length / 3; i++) if (U) this.t.push((this.tile % 2 + 0.01 + U[i * 2] * 0.98) / 2, ((this.tile >> 1) + 0.01 + U[i * 2 + 1] * 0.98) / 2); else this.t.push(0.97, 0.97);
     for (let i = 0; i < P.length; i += 9) {
       const h = solid ? 0 : Math.sin(P[i] * 12.9 + P[i + 1] * 78.2 + P[i + 2] * 37.7) * 43758.5, k = (solid ? 0.96 : 0.9 + (h - Math.floor(h)) * 0.12) * this.sh * (edge && edge[i / 3] ? kind === 2 || kind === 3 ? 1.3 : kind === 5 ? 1.15 : 1.12 : 1);
       for (let j = 0; j < 9; j++) { this.p.push(P[i + j]); this.n.push(N[i + j]); }
@@ -158,9 +159,9 @@ function fixed(g, p) {
     default: device(g, p, st, d, thing);
   }
 }
-export function natural(kind, type, lean) {
+export function natural(kind, type, lean, variant) {
   const g = new Geo(); g.lean = lean;
-  if (kind === 'tree') tree(g, type);
+  if (kind === 'tree') tree(g, type, variant);
   else if (kind === 'ore') ore(g, type);
   else if (kind === 'rock') rock(g, type + 1, ['#7b7870', '#8b8375', '#6b5248', '#7a5d4e'][type], ['#5f6b45', '#74734f', '#8a6a58', '#94745f'][type], 0.95);
   else if (type === 'fern') { g.ctr = [0, -0.6, 0]; for (let i = 0; i < 9; i++) g.frond(2, 0.3, 0.62 + (i % 3) * 0.1, 0.6, 0.55, i % 2 ? '#6b9a48' : '#5a883e', 0, 0.02, 0, i * 0.7); g.ctr = null; }
@@ -169,16 +170,6 @@ export function natural(kind, type, lean) {
     g.ctr = null; for (let i = 0; i < 9; i++) g.ball(0.07, FRUIT[type], Math.cos(i * 2.4) * 0.48, 0.25 + (i % 3) * 0.12, Math.sin(i * 2.4) * 0.48);
   } else scrap(g, type);
   return g.done();
-}
-function tree(g, type) {
-  const leaf = { oak: ['#557a35', '#688f40'], birch: ['#75893c', '#879a48'], pine: ['#457056', '#55805d'], palm: ['#6d9c47', '#5c8a3e'] }[type], bark = type === 'birch' ? '#c9c4b6' : '#5d4634', h = 6.2;
-  // A slightly bowed trunk with a flare at the root.
-  { const r = new T.CylinderGeometry(0.1, 0.31, h, 10, 6), P = r.attributes.position; for (let i = 0; i < P.count; i++) { const t = P.getY(i) / h + 0.5, b = Math.sin(t * Math.PI) * 0.09; P.setX(i, P.getX(i) + b); P.setZ(i, P.getZ(i) - b * 0.6); } r.computeVertexNormals(); g.add(r, bark, 0, h / 2, 0); }
-  for (let i = 0; i < 5; i++) { const a = i * 1.26 + 0.4; g.cone(0.12, 0.75, bark, Math.sin(a) * 0.27, 0.22, Math.cos(a) * 0.27, -0.42, a, 0, 5); }
-  if (type === 'pine') { g.ctr = [0, 1, 0]; g.cyl(0.03, 0.1, 2.2, bark, 0.04, 6.9, 0.04, 0, 0, 0, 6); for (let i = 0; i < 74; i++) { const k = i / 74, l = (1 - k) * 2.15 + 0.35; g.frond(1, 0.5 + l * 0.42, l, 0.12, 0.35 + l * 0.22, leaf[i % 2], 0, 1.5 + k * 6.3, 0, i * 2.4, 2); } g.ctr = null; return; }
-  if (type === 'palm') { g.ctr = [0, 3.6, 0]; for (let i = 0; i < 15; i++) { const up = i % 3; g.frond(2, 1.15, 2.9 - up * 0.3, 0.5 + up * 0.75, 2.1 - up * 0.25, leaf[i % 2], 0.05, 6.15, 0.05, i * 2.4, 5); } g.ctr = null; for (let i = 0; i < 4; i++) g.ball(0.13, '#6b4a2c', Math.sin(i * 1.6) * 0.2, 6.02, Math.cos(i * 1.6) * 0.2); return; }
-  for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.3; g.cyl(0.03, 0.1, 2.4, bark, Math.sin(a) * 0.8, 3.6 + i * 0.4, Math.cos(a) * 0.8, 0.85, a, 0, 5); }
-  if (leaf) { g.ctr = [0, 4.4, 0]; const n = type === 'birch' ? 120 : 150; for (let i = 0; i < n; i++) { const a = i * 2.4, y = 1 - i / (n / 2), r = Math.sqrt(Math.max(0, 1 - y * y)), k = 1.25 + ((i * 37) % 17) / 14, sz = 1.05 + (i % 5) * 0.12; g.leaf(sz, sz, leaf[i % 2], Math.cos(a) * r * k, 5.6 + y * k * 0.95, Math.sin(a) * r * k, i, i * 2.1, i * 0.7); } g.ctr = null; }
 }
 // First-person gloved hands and whatever they hold. The tool points up, its head faces away (-z).
 function glove(g, x, y, z) { g.ball(0.052, '#6d5236', x, y, z, 1, 0.85, 1.15, 3); for (let k = 0; k < 4; k++) g.ball(0.018, '#5f4730', x - 0.036 + k * 0.024, y + 0.018, z - 0.048, 0.8, 1.3, 1.2, 2); g.ball(0.02, '#5f4730', x - 0.05, y + 0.015, z - 0.01, 0.9, 1.1, 1.8, 2); }

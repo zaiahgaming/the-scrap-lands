@@ -134,10 +134,10 @@ function pickTarget(W, b, T, near) {
 function turrets(W, dt) {
   for (const s of W.structs.values()) for (const p of s.of('turret')) {
     p.cd = (p.cd || 0) - dt; if (p.cd > 0 || !p.pw || !p.en) continue; const slot = p.inv.find(x => x && x.i === 'round'); if (!slot) continue;
-    s.piecePos(p, a, 1.05); const from = a.clone(); let best = null, bd = 28;
+    s.piecePos(p, a, 1.05); const from = a.clone(); let best = null, bd = 24;
     for (const b of W.robots.values()) if (!BOTS[b.type].friendly) { const d = b.pos.distanceTo(from); if (d < bd) { W.planets[b.planet].upAt(b.pos, up); b2.copy(b.pos).addScaledVector(up, BOTS[b.type].tall * 0.5); dir.copy(b2).sub(from).normalize(); const h = rayStructs(nearStructs(W, from, 30), c.copy(from).addScaledVector(dir, 0.7), dir, d - 0.9); if (!h) { bd = d; best = b; } } }
-    if (!best) { p.cd = 0.3; continue; } p.cd = 0.32; slot.n--; if (!slot.n) p.inv[p.inv.indexOf(slot)] = null;
-    b2.copy(best.pos).addScaledVector(up, BOTS[best.type].tall * 0.5); W.nearTo(from, { t: 'fx', k: 'turret', s: s.id, p: p.id, o: r3(from), e: r3(b2) }, 200); hurtRobot(W, best, 17, null);
+    if (!best) { p.cd = 0.3; continue; } p.cd = 0.4; slot.n--; if (!slot.n) p.inv[p.inv.indexOf(slot)] = null;
+    b2.copy(best.pos).addScaledVector(up, BOTS[best.type].tall * 0.5); W.nearTo(from, { t: 'fx', k: 'turret', s: s.id, p: p.id, o: r3(from), e: r3(b2) }, 200); if (Math.random() < 0.72) hurtRobot(W, best, 14, null);
   }
 }
 
@@ -218,7 +218,8 @@ export function nearestFoe(W, planet, pos) { let bd = 9999; for (const o of W.ro
 
 // ---------- Raids, strikes, sentries and visitors ----------
 const plantsOf = s => s.of('planter').reduce((n, q) => n + (q.pl ? q.pl.filter(Boolean).length : 0), 0);
-export function raidSize(plants, online, hard) { return Math.max(3, Math.min(40, Math.round((1.5 + plants * 0.5 + online * 1.5) * (hard ? 1.35 : 1)))); }
+// The first nights are small. Raids then grow with the garden, the days and the players. test/raids.mjs shows how bases fare.
+export function raidSize(plants, online, hard, days = 0) { const d = Math.min(20, days); return Math.max(2, Math.min(40, Math.round((1 + plants * (0.4 + d * 0.06) + online + d * 0.5) * Math.min(1, 0.65 + d * 0.18) * (hard ? 1.35 : 1)))); }
 
 export function tickRaids(W, dt) {
   const online = W.online().length; if (!online) return;
@@ -229,12 +230,12 @@ export function tickRaids(W, dt) {
       if (!r.on) {
         if (!n) { W.raids.delete(s.id); W.all({ t: 'raid', r: W.pubRaid() }); W.all({ t: 'toast', m: 'No plants left. Tonight\'s raid is off' }); continue; }
         if (!night) r.at = W.t + left; // a moving garden changes its local nightfall
-        else { r.on = true; r.n = r.left = r.todo = raidSize(n, online, W.settings.hard); r.next = 0; W.all({ t: 'raid', r: W.pubRaid() }); W.all({ t: 'toast', m: 'The night raid has begun', k: 'bad' }); }
+        else { r.on = true; r.n = r.left = r.todo = raidSize(n, online, W.settings.hard, W.t / DAY); r.next = 0; W.all({ t: 'raid', r: W.pubRaid() }); W.all({ t: 'toast', m: 'The night raid has begun', k: 'bad' }); }
       } else {
-        r.next -= dt; const alive = [...W.robots.values()].filter(b => b.raid === s.id && b.night).length;
+        r.next -= dt;
         if (!n || (!night && W.t > r.at + 60)) { endRaid(W, r, n ? 'Sunrise. The raiders shut down' : 'The garden is gone. The raiders withdraw'); continue; }
-        if (r.todo > 0 && r.next <= 0) { r.next = 26; let wave = Math.min(r.todo, Math.max(2, Math.ceil(r.n / 3)), 55 - W.robots.size); const from = landNear(W, W.planets[s.planet], s.pos, 46 + s.radius, 14, 60); while (wave-- > 0) { const at = from && landNear(W, W.planets[s.planet], from, 1, 5, 6); const type = at ? pickType(n, W.t / DAY) : 'drone'; const pos = at || offshore(W, s); spawnRobot(W, type, pos, { raid: s.id, night: true, planet: s.planet }); r.todo--; } }
-        const now = alive + r.todo; if (now !== r.left) { r.left = now; W.all({ t: 'raid', r: W.pubRaid() }); } if (now === 0) endRaid(W, r, 'Raid beaten. The garden is safe tonight');
+        if (r.todo > 0 && r.next <= 0) { r.next = 20; let wave = Math.min(r.todo, Math.max(2, Math.ceil(r.n / 3)), 55 - W.robots.size); const side = () => landNear(W, W.planets[s.planet], s.pos, 46 + s.radius, 14, 60), sides = wave > 3 ? [side(), side()] : [side()]; while (wave-- > 0) { const from = sides[wave % sides.length]; const at = from && landNear(W, W.planets[s.planet], from, 1, 5, 6); const type = at ? pickType(n, W.t / DAY) : 'drone'; const pos = at || offshore(W, s); spawnRobot(W, type, pos, { raid: s.id, night: true, planet: s.planet }); r.todo--; } }
+        const now = r.todo + [...W.robots.values()].filter(b => b.raid === s.id && b.night).length; if (now !== r.left) { r.left = now; W.all({ t: 'raid', r: W.pubRaid() }); } if (now === 0) endRaid(W, r, 'Raid beaten. The garden is safe tonight');
       }
     }
     for (const [id] of W.raids) if (!W.structs.has(id)) { W.raids.delete(id); W.all({ t: 'raid', r: W.pubRaid() }); }
@@ -244,7 +245,7 @@ export function tickRaids(W, dt) {
 }
 function offshore(W, s) { const pl = W.planets[s.planet], u = pl.upAt(s.pos, new Vector3()), t = new Vector3().randomDirection().cross(u).normalize(); return s.pos.clone().addScaledVector(t, 45 + s.radius).addScaledVector(u, 5); }
 function endRaid(W, r, msg) { r.on = false; for (const b of [...W.robots.values()]) if (b.raid === r.s && b.night) { W.robots.delete(b.id); W.nearTo(b.pos, { t: 'fx', k: 'spark', pos: r3(b.pos) }, 150); W.all({ t: 'rx', id: b.id }); } W.raids.delete(r.s); W.all({ t: 'raid', r: W.pubRaid() }); W.all({ t: 'toast', m: msg }); }
-function pickType(plants, days) { const x = Math.random(); if (x < 0.07 + Math.min(0.1, plants * 0.008) && (plants > 5 || days > 2)) return 'brute'; if (x < 0.32) return 'gunner'; if (x < 0.46) return 'drone'; return 'crawler'; }
+function pickType(plants, days) { const x = Math.random(), k = Math.min(1, days / 10); if (days > 2 && x < 0.08 + k * 0.1 + Math.min(0.06, plants * 0.004)) return 'brute'; if (x < 0.26 + k * 0.24) return 'gunner'; if (x < 0.4 + k * 0.26 && days > 0.9) return 'drone'; return 'crawler'; }
 export function strike(W, online) {
   W.nextStrike = W.t + 900 + Math.random() * 1500; const pool = [...W.structs.values()].filter(s => s.pieces.size >= 3 && W.planets[s.planet].groundAt(s.pos).clear < 8 && !(W.raids.get(s.id) || {}).on); if (!pool.length) return null;
   const s = pool[Math.floor(Math.random() * pool.length)], n = 2 + Math.floor(Math.random() * 2) + Math.floor(online / 4); const pl = W.planets[s.planet], from = landNear(W, pl, s.pos, 40 + s.radius, 12, 40);

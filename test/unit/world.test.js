@@ -62,7 +62,7 @@ test('garden: plant, grow, night raid with ten minute warning, raid can be cance
   const saved = g.p.pl.slice(); g.p.pl.fill(null); run(W, 1); assert.equal(W.raids.size, 0, 'cancelled without plants'); g.p.pl = saved; run(W, 1); W.t = r.at + 0.5; a.p.pos.addScaledVector(pl.upAt(a.p.pos, new Vector3()), 0); run(W, 2); assert.ok([...W.raids.values()][0].on); assert.ok([...W.robots.values()].some(b => b.raid === g.s.id));
   W.settings.raids = false; for (const b of W.robots.values()) W.robots.delete(b.id); run(W, 760); assert.ok(g.p.pl.every(x => x.g >= 1), 'ripe'); const c0 = a.has('corn'); assert.equal(a.do({ t: 'act', s: g.s.id, p: g.p.id, h: 0 }), null); assert.ok(a.has('corn') > c0);
 });
-test('raid size grows with plants and players', () => { assert.ok(raidSize(1, 1) < raidSize(12, 1)); assert.ok(raidSize(6, 1) < raidSize(6, 8)); assert.ok(raidSize(500, 30) <= 40); });
+test('raid size grows with plants and players', () => { assert.ok(raidSize(1, 1) < raidSize(12, 1)); assert.ok(raidSize(6, 1) < raidSize(6, 8)); assert.ok(raidSize(500, 30, true, 99) <= 40); assert.ok(raidSize(6, 1, false, 0) < raidSize(6, 1, false, 8)); assert.ok(raidSize(3, 1, false, 0) <= 3, 'the first night is small'); });
 test('raiders reach and damage a garden; strikes continue without plants', () => {
   const W = game(), a = player(W); kit(a); clearGround(W, a, 9); const g = place(W, a, 'foundation'); place(W, a, 'wall', { s: g.s.id, at: { x: 0, y: 0, z: 0, d: 0 } }); place(W, a, 'wall', { s: g.s.id, at: { x: 0, y: 0, z: 0, d: 1 } }); a.p.pos.addScaledVector(W.planets[0].upAt(a.p.pos, new Vector3()), 0); W.planted = true; const s = strike(W, 1); assert.equal(s, g.s); a.p.immune = 1e9; const hp = () => [...g.s.pieces.values()].reduce((n, p) => n + p.hp, 0), h0 = hp(); run(W, 60); assert.ok(hp() < h0 || g.s.pieces.size < 3, 'took damage'); assert.ok(W.nextStrike > W.t);
 });
@@ -114,3 +114,8 @@ test('bad input never crashes the world', () => {
   for (let i = 0; i < 20000; i++) { const m = { t: types[i % types.length] }; for (let j = 0; j < 5; j++) m[keys[Math.random() * keys.length | 0]] = junk[Math.random() * junk.length | 0]; W.handle(a.id, m); } run(W, 2); assert.ok(Number.isFinite(a.p.pos.x)); JSON.stringify(W.save()); assert.deepEqual(cleanProgram([{ b: 'constructor' }, { b: 'forever', body: [{ b: 'wait', a: ['x'] }] }], 'bot'), [{ b: 'forever', a: [], body: [{ b: 'wait', a: [2] }] }]);
 });
 test('every piece has a cost and every recipe can be paid for', () => { for (const t in PIECES) assert.ok(Object.keys(pieceCost(t)).length, t); });
+test('every wave of a night raid arrives, even when the ones before it are dead', () => {
+  const W = game(), a = player(W); kit(a); clearGround(W, a); const g = place(W, a, 'planter'); g.p.pl = [0, 1, 2].map(() => ({ c: 'corn', g: 0.2 })); a.p.immune = 1e12; W.t = 5 * 2400; W.nextStrike = 1e12; W.t += untilNight(W.planets[0].localTime(g.s.pos, W.t)) - 1;
+  const seen = new Set(); let size = 0; for (let t = 0; t < 300; t += 0.1) { W.tick(0.1); const r = [...W.raids.values()].find(q => q.on); if (r) size = r.n; else if (size) break; for (const b of [...W.robots.values()]) if (b.night) { seen.add(b.id); W.robots.delete(b.id); } }
+  assert.ok(size >= 3); assert.equal(seen.size, size, 'a wave went missing');
+});

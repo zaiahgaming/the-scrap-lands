@@ -37,7 +37,7 @@ export function checkPlace(env, spec) {
   const g = planet.groundAt(pos), p0 = pos.clone(), u0 = up.clone();
   if (spec.t === 'treeplat') {
     const tree = spec.tree && planet.item(spec.tree); if (!tree || tree.kind !== 'tree' || env.gone(tree.id)) return 'Aim at a tree trunk';
-    if (g.clear < 1.4) return 'Aim higher up the trunk'; if (g.clear > 9 * tree.scale) return 'Aim lower on the trunk';
+    if (g.clear < 1.4) return 'Aim higher up the trunk'; if (g.clear > 4.4 * tree.scale) return 'Aim lower on the trunk';
     v.copy(p0).sub(tree.pos); v.addScaledVector(u0, -v.dot(u0)); if (v.length() > 0.4) return 'Aim at a tree trunk';
     return pushSphere(env.structs.values(), p0.clone(), 1) ? 'Something is in the way' : null;
   }

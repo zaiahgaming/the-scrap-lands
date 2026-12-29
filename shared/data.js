@@ -205,9 +205,9 @@ delete TECH.alloys.cost.crystal;
 
 // Robots. sp metres per second, dmg per hit, rate seconds between hits, see = how far it notices.
 export const BOTS = {
-  crawler: { n: 'Crawler', hp: 55, sp: 4.1, dmg: 9, rate: 1.1, wind: 0.32, reach: 1.7, see: 40, r: 0.5, tall: 0.8, bdmg: 13, loot: [['scrap', 1, 3], ['gear', 1, 1, 0.4]] },
-  gunner: { n: 'Gunner', hp: 80, sp: 2.8, dmg: 7, rate: 1.5, reach: 22, see: 48, r: 0.5, tall: 1.7, bdmg: 9, ranged: true, loot: [['scrap', 2, 3], ['wire', 1, 3], ['circuit', 1, 1, 0.3]] },
-  brute: { n: 'Brute', hp: 260, sp: 2.1, dmg: 24, rate: 1.9, wind: 0.65, reach: 2.5, see: 40, r: 0.95, tall: 2.4, bdmg: 48, loot: [['scrap', 4, 7], ['gear', 1, 3], ['circuit', 1, 2, 0.7]] },
+  crawler: { n: 'Crawler', hp: 55, sp: 4.5, dmg: 9, rate: 1.1, wind: 0.32, reach: 1.7, see: 40, r: 0.5, tall: 0.8, bdmg: 13, loot: [['scrap', 1, 3], ['gear', 1, 1, 0.4]] },
+  gunner: { n: 'Gunner', hp: 80, sp: 3.1, dmg: 7, rate: 1.5, reach: 22, see: 48, r: 0.5, tall: 1.7, bdmg: 9, ranged: true, loot: [['scrap', 2, 3], ['wire', 1, 3], ['circuit', 1, 1, 0.3]] },
+  brute: { n: 'Brute', hp: 300, sp: 2.4, dmg: 24, rate: 1.9, wind: 0.65, reach: 2.5, see: 40, r: 0.95, tall: 2.4, bdmg: 48, loot: [['scrap', 4, 7], ['gear', 1, 3], ['circuit', 1, 2, 0.7]] },
   drone: { n: 'Drone', hp: 40, sp: 6, dmg: 5, rate: 1.2, reach: 16, see: 50, r: 0.4, tall: 0.5, bdmg: 7, ranged: true, fly: 4, loot: [['wire', 1, 3], ['circuit', 1, 1, 0.4]] },
   sentry: { n: 'Sentry', hp: 150, sp: 0, dmg: 9, rate: 0.9, reach: 26, see: 26, r: 0.6, tall: 1.6, bdmg: 10, ranged: true, still: true, loot: [['circuit', 1, 2], ['metal', 1, 3], ['round', 6, 14]] },
   trader: { n: 'Trader', hp: 400, sp: 1.5, dmg: 0, rate: 1, reach: 0, see: 0, r: 0.6, tall: 1.8, friendly: true, loot: [['scrap', 3, 5]] },
