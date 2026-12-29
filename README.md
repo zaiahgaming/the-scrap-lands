@@ -37,7 +37,7 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 ## What is not done
 
 - **No public server list.** Friends need the host's address.
-- **It does not look realistic yet.** Tools, guns and building pieces have shaped models with wood, metal and stone surfaces, but robots, machines and rocks are still simple shapes, and everything is made in code. Digging leaves a hole you can see, but it does not change the ground itself.
+- **It does not look realistic yet.** Everything you see is a model made in code, with wood, metal, paint and stone surfaces. It is detailed, but it is not photographic, and trees and the ground are the plainest parts. Digging leaves a hole you can see, but it does not change the ground itself.
 - **Balance is a first guess.** A script has played the opening (gather, craft, chop) with real keys. Nobody has played through to the second planet from nothing.
 - **30 players** passed an automated load test on one machine (steady updates, about 50 KB/s each). It has not been tried with 30 people.
 - Robots steer around things simply and can get stuck.
@@ -51,6 +51,6 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 | `shared/` | The whole simulation. Runs in the browser for single-player and in Node for multiplayer |
 | `client/` | Drawing, input, panels, sound |
 | `server/` | Hosts a shared world |
-| `test/` | `npm test` for the rules; `test/opening.mjs`, `test/dig.mjs`, `test/anim.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load` |
+| `test/` | `npm test` for the rules; `test/opening.mjs`, `test/dig.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load` |
 
 Uses [three.js](https://threejs.org) (MIT, in `vendor/`) and [ws](https://github.com/websockets/ws).
