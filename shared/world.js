@@ -31,7 +31,8 @@ export class World {
     const save = opts.save;
     this.settings = cleanSettings(save ? save.settings : opts.settings);
     this.multi = !!opts.multi; this.maxPlayers = opts.maxPlayers || 30;
-    this.planets = makePlanets(this.settings.seed, this.settings.size);
+    this.settings.gen = save ? save.settings.gen || 1 : 2;
+    this.planets = makePlanets(this.settings.seed, this.settings.size, this.settings.gen);
     // Local time 8:00 at the starting place on day one.
     this.start = this.planets[0].findStart();
     const p0 = this.planets[0].pointOn(this.start);
@@ -101,7 +102,18 @@ export class World {
   spawnAt(p) {
     let bed = null; if (p.bed) { const s = this.structs.get(p.bed[0]), b = s && s.pieces.get(p.bed[1]); if (b) bed = s.piecePos(b, new Vector3(), 0.7); else p.bed = null; }
     if (bed) { p.pos.copy(bed); p.planet = this.structs.get(p.bed[0]).planet; }
-    else { const a = Math.random() * 6.28, d = v.copy(this.start), t = w.set(d.y, d.z, d.x).cross(d).normalize(); v2.copy(d).cross(t); d.addScaledVector(t, Math.cos(a) * 4 / this.planets[0].R).addScaledVector(v2, Math.sin(a) * 4 / this.planets[0].R).normalize(); this.planets[0].pointOn(d, 0.2, p.pos); p.planet = 0; }
+    else { this.openSpot(p); p.planet = 0; }
+  }
+  // A clear bit of ground close to the start, facing the most open way, so nobody begins with their nose in a tree.
+  openSpot(p) {
+    const pl = this.planets[0], home = pl.pointOn(this.start, 0, new Vector3()), x = new Vector3(this.start.y, this.start.z, this.start.x).cross(this.start).normalize(), z = new Vector3().crossVectors(this.start, x), at = new Vector3(), up = new Vector3(), way = new Vector3(), near = [];
+    pl.eachNear(home, 50, it => { if (it.r && !this.goneMap.has(it.id)) near.push(it); }); let best = -1e9;
+    for (let k = 0; k < 40; k++) {
+      const a = Math.random() * 6.28, r = 2 + Math.random() * 13; up.copy(home).addScaledVector(x, Math.cos(a) * r).addScaledVector(z, Math.sin(a) * r).sub(pl.center).normalize(); const h = pl.hDir(up); if (h < 1.5) continue; pl.pointOn(up, 0.2, at);
+      let gap = 9; for (const it of near) gap = Math.min(gap, it.pos.distanceTo(at) - it.r * it.scale - (it.type === 'pine' ? 2 : 0)); for (const s of this.structs.values()) if (s.planet === 0) gap = Math.min(gap, s.pos.distanceTo(at) - s.radius); const flat = pl.normalAt(up, v, 1).dot(up); const spot = Math.min(gap, 5) + (flat < 0.95 ? -4 : 0) - r * 0.05; if (spot < best - 2.5) continue;
+      for (let i = 0; i < 12; i++) { way.copy(x).multiplyScalar(Math.cos(i * 0.5236)).addScaledVector(z, Math.sin(i * 0.5236)); way.addScaledVector(up, -way.dot(up)).normalize(); let open = 25; for (const it of near) { v2.copy(it.pos).sub(at); const f = v2.dot(way); if (f > 0 && f < open && Math.sqrt(Math.max(0, v2.lengthSq() - f * f)) < 1.6 + f * 0.25) open = f; } const rise = pl.hDir(w.copy(at).addScaledVector(way, 15).sub(pl.center).normalize()) - h, q = spot + open * 0.1 - Math.max(0, Math.abs(rise) - 1.5) * 0.4; if (q > best) { best = q; p.pos.copy(at); p.fwd.copy(way); } }
+    }
+    if (best < -1e8) pl.pointOn(this.start, 0.2, p.pos);
   }
   respawn(p) { p.hp = 100; p.food = Math.max(p.food, 55); p.water = Math.max(p.water, 55); p.down = null; if (p.suit) p.suit.air = Math.max(p.suit.air, 150); this.unseat(p); this.spawnAt(p); p.air = 1; p.choke = 0; p.immune = this.t + 6; p.dirty = true; this.to(p.id, { t: 'tp', pos: r3(p.pos), planet: p.planet }); }
   online(planet) { const o = []; for (const p of this.players.values()) if (p.online && (planet === undefined || p.planet === planet)) o.push(p); return o; }

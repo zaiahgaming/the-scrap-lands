@@ -5,36 +5,49 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The Scrap Lands</title>
 <meta name="claude:search" content="A first-person 3D survival game on two small round planets. The player gathers sticks, stones and rocket scrap, crafts tools, builds bases with a hammer, grows food, fights robots, and drives cars, boats and rockets. Blocky trees and robots under an open sky. Needs a keyboard and mouse. Early demo.">
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="client/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud" hidden>
-  <div id="top"></div><div id="cross"></div><div id="prompt"></div><div id="toasts"></div><div id="chat"></div>
+  <div id="top"></div><div id="cross"></div><div id="prompt"></div><div id="left"><div id="tip" hidden><span></span><small>H hides tips</small></div><div id="toasts"></div></div><div id="look" hidden>Click to look around</div><div id="chat"></div>
   <div id="bars"></div><div id="hotname"></div><div id="hot"></div><div id="veh"></div><div id="dbg"></div><div id="hurt"></div>
 </div>
 <div id="panel" hidden></div>
 <main id="menu"><div>
   <h1>The Scrap Lands</h1>
   <p>A huge rocket broke up over this planet. Use the pieces to survive, build, drive and fly.</p>
+  <p id="err" class="bad" role="alert"></p>
   <div id="solo">
-    <label>World seed <input id="seed" placeholder="random" maxlength="40"></label>
-    <label>Planet size <select id="size"><option>small</option><option selected>medium</option><option>large</option><option>huge</option></select></label>
-    <label class="r"><input type="checkbox" id="hard"> Hard: tougher robots and manual rocket flight</label>
-    <button id="cont" class="main" hidden>Continue saved world</button> <button id="new" class="main">New world</button>
+    <button id="cont" class="main big" hidden>Continue saved world</button> <button id="new" class="main big">New world</button>
+    <div class="opts">
+      <label>World seed <input id="seed" placeholder="random" maxlength="40"></label>
+      <label>Planet size <select id="size"><option>small</option><option selected>medium</option><option>large</option><option>huge</option></select></label>
+      <label class="r"><input type="checkbox" id="hard"> Hard: tougher robots and manual rocket flight</label>
+    </div>
   </div>
   <div id="join" hidden>
     <label>Your name <input id="name" maxlength="18" placeholder="optional"></label>
     <label>Personal password <input id="pw" type="password" autocomplete="current-password" minlength="8"></label>
     <p class="k">At least 8 characters. This password is how the world finds your saved progress, so keep it private and don't reuse one from another site.</p>
     <label class="r"><input type="checkbox" id="diag" checked> Share frame rate, ping and error messages with this host to help fix problems</label>
-    <button id="go" class="main">Join world</button>
+    <button id="go" class="main big">Join world</button>
   </div>
-  <p id="err" class="bad"></p>
-  <p class="k"><b>WASD</b> move, <b>Shift</b> run, <b>Space</b> jump. <b>E</b> pick up or use. <b>Left-click</b> uses what you hold. <b>Right-click</b> with the hammer opens the building menu, then left-click places. <b>R</b> turns a piece or reloads. <b>X</b> takes a piece apart, <b>F</b> repairs or upgrades it. <b>Tab</b> backpack and crafting. <b>1 to 8</b> or wheel picks a tool. <b>Q</b> drops one, <b>Shift+Q</b> the stack. <b>C</b> dives or lowers a rocket. <b>F3</b> details. <b>Esc</b> pause.</p>
-  <p class="k">Needs a keyboard and mouse. Early demo.</p>
+  <h3>Controls</h3>
+  <div id="keys"></div>
+  <p class="k"><span id="ver"></span>, an early test version. Needs a keyboard and mouse. The world saves in this browser. <a href="https://github.com/zaiahgaming/the-scrap-lands/issues" target="_blank" rel="noopener">Known problems and reports</a></p>
 </div></main>
+<div id="veil" hidden><p>Making the world</p></div>
+<script>
+// Says so if the game cannot start at all, instead of leaving dead buttons.
+(function () {
+  var said = false, say = function (t) { var e = document.getElementById('err'); if (e && !said && !(window.__game && window.__game.ready)) { said = true; e.textContent = t; ['new', 'cont', 'go'].forEach(function (i) { document.getElementById(i).disabled = true; }); } };
+  addEventListener('error', function (e) { say(e.target && e.target.src ? 'A game file did not load. Reload the page; if you opened it straight from a folder, it has to be served by a web server.' : 'The game could not start: ' + e.message); }, true);
+  try { if (!document.createElement('canvas').getContext('webgl2')) say('This browser cannot draw 3D (WebGL 2 is missing or switched off). Turn on hardware acceleration, or try Chrome, Edge or Firefox.'); } catch (x) { /* the game will say */ }
+})();
+</script>
 <script type="module" src="client/main.js"></script>
 </body>
 </html>

@@ -143,8 +143,11 @@ export class View {
     const g = new T.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col], ['tp', tp]]) g.setAttribute(k, new T.BufferAttribute(a, 3)); g.setAttribute('gk', new T.BufferAttribute(gk, 4)); g.setIndex(idx); g.computeBoundingSphere();
     if (n.mesh) { t.group.remove(n.mesh); n.mesh.geometry.dispose(); } n.stale = false; const mesh = new T.Mesh(g, this.ground); mesh.position.copy(org); mesh.receiveShadow = true; mesh.visible = false; t.group.add(mesh); n.mesh = mesh; n.org = org; n.size = size;
   }
-  terrain(cam) {
-    let left = 5; this.building = false;
+  // All the ground around a place at once, for arriving somewhere. About 70 ms.
+  arrive(at) { for (let i = 0; i < 80; i++) { this.terrain(at); if (!this.building) break; } }
+  // A slow computer draws few frames, so it builds more ground in each.
+  terrain(cam, dt = 0) {
+    let left = Math.min(16, Math.max(5, Math.round(dt * 200))); this.building = false;
     for (const t of this.trees) {
       const p = t.p, far = cam.distanceTo(p.center) - p.R; let maxD = 0; while (p.R * 1.57 / 2 ** maxD > 26) maxD++; if (far > 1200) maxD = 2;
       const seen = [];
@@ -281,7 +284,7 @@ export class View {
     const lit = alt > 500 ? 1 : p.index === 0 && air > 0 ? smooth(-0.06, 0.16, day) : day > -0.05 ? 1 : 0; this.sun.intensity = Math.max(lit * 3.1, 0) + (1 - lit) * 0.0; this.sun.color.setRGB(1, 0.62 + 0.33 * smooth(0, 0.35, day), 0.35 + 0.52 * smooth(0, 0.4, day)); this.hemi.position.copy(up); this.hemi.intensity = 1.15 * (1 - dk) + 0.32 + dk * (0.85 * air + 0.12) + space * 0.12; this.hemi.color.setRGB(0.45, 0.58, 0.85).lerp(v2c.setRGB(0.74, 0.84, 0.95), dk);
     this.glint.gUp.value.copy(up).transformDirection(this.cam.matrixWorldInverse); this.glint.gSky.value.copy(this.hemi.color).lerp(v2c.setScalar(0.62), 0.65).multiplyScalar(this.hemi.intensity * 0.55 + this.sun.intensity * 0.09); this.glint.gLand.value.copy(this.hemi.groundColor).multiplyScalar(this.hemi.intensity * 0.3 + this.sun.intensity * 0.04);
     v.copy(cam); const snap = 2; v.set(Math.round(v.x / snap) * snap, Math.round(v.y / snap) * snap, Math.round(v.z / snap) * snap); this.sun.target.position.copy(v); this.sun.position.copy(v).addScaledVector(sun, 130); this.sun.visible = this.sun.intensity > 0.01;
-    this.terrain(cam); this.flora(cam, p); this.effects(dt); this.fallTrees(dt); this.wrecks(dt);
+    this.terrain(cam, dt); this.flora(cam, p); this.effects(dt); this.fallTrees(dt); this.wrecks(dt);
     const lamps = [], dim = 1 - 0.85 * Math.max(0, Math.min(1, (this.skyU.day.value + 0.1) / 0.35)); for (const o of this.structs.values()) if (o.lit) for (const [lp, k, c] of o.lit) { v.copy(lp).applyQuaternion(o.g.quaternion).add(o.g.position); lamps.push([v.distanceToSquared(cam), v.clone(), k, c]); } lamps.sort((a, b) => a[0] - b[0]); this.lights.forEach((l, i) => { const x = lamps[i]; l.intensity = x && x[0] < 3600 ? x[2] * dim * (0.93 + Math.sin(time.value * 11 + i) * 0.07) : 0; if (x) { l.position.copy(x[1]); l.color.set(x[3]); } }); halo.opacity = 0.1 + 0.6 * dim; softHalo.opacity = 0.08 + 0.4 * dim; fireHalo.opacity = lampHalo.opacity = 0.08 + 0.42 * dim;
     this.r.render(this.scene, this.cam);
   }

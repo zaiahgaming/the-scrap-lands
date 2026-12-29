@@ -48,8 +48,8 @@ const _t = new Vector3(), _a = new Vector3(), _b = new Vector3(), _c = new Vecto
 
 const _d = new Vector3(), _g = new Vector3(), _s = new Vector3(), _n = new Vector3();
 export class Planet {
-  constructor(index, seed, radius, center) {
-    this.index = index;
+  constructor(index, seed, radius, center, gen = 2) {
+    this.index = index; this.gen = gen; // which version of the ground a world was made with
     this.R = radius;
     this.center = center;
     this.seed = hashInts(seed, index + 1, 77, 5);
@@ -109,7 +109,9 @@ export class Planet {
     let c = n.fbm(x * 1.55 + wx, y * 1.55 + wy, z * 1.55 - wx, 4, 0.52) * 1.75 + 0.06;
     const s1 = R / 210;
     const isl = m.at(x * s1 + 3.3, y * s1, z * s1);
-    if (c < 0.03) c += smooth(0.26, 0.62, isl) * 0.42 * smooth(-0.75, -0.1, c);
+    // The first version stopped raising islands at a line, which left sheer walls along it. Old saves keep that ground.
+    if (this.gen < 2) { if (c < 0.03) c += smooth(0.26, 0.62, isl) * 0.42 * smooth(-0.75, -0.1, c); }
+    else if (c < 0.8) c += smooth(0.26, 0.62, isl) * 0.42 * smooth(-0.75, -0.1, c) * (1 - smooth(0.03, 0.8, c));
     const s2 = R / 95, s3 = R / 230, s4 = R / 22, s5 = R / 6.5;
     const roll = n.fbm(x * s2, y * s2, z * s2, 3);
     if (c <= 0) {
@@ -344,13 +346,13 @@ export class Planet {
   }
 }
 
-export function makePlanets(seedText, size) {
+export function makePlanets(seedText, size, gen = 2) {
   const seed = hashString(String(seedText));
   const R = SIZES[size] || SIZES.medium;
   const R2 = Math.round(R * 0.6);
   const dist = 5200 + R * 2.4;
-  const a = new Planet(0, seed, R, new Vector3(0, 0, 0));
-  const b = new Planet(1, seed, R2, new Vector3(dist * 0.86, dist * 0.34, dist * 0.38));
+  const a = new Planet(0, seed, R, new Vector3(0, 0, 0), gen);
+  const b = new Planet(1, seed, R2, new Vector3(dist * 0.86, dist * 0.34, dist * 0.38), gen);
   return [a, b];
 }
 

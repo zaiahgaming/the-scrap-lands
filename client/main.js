@@ -10,6 +10,7 @@ import { canPay } from '../shared/inv.js';
 import { clamp } from '../shared/noise.js';
 import { View, makeRig, animate, detail, itemModel, Geo } from './view.js';
 import { UI } from './ui.js';
+import { STEPS, ALERTS, controlsHtml } from './tips.js';
 import { Sound, surface } from './audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), $ = id => document.getElementById(id);
@@ -21,23 +22,36 @@ const load = (k, d) => { try { return JSON.parse(stored(k)) || d; } catch { retu
 
 export const C = {
   planets: null, structs: new Map(), links: new Map(), gone: { has: id => goneSet.has(id) }, robots: new Map(), players: new Map(), drops: new Map(), me: { inv: [], hp: 100, food: 80, water: 80 }, id: 0, t: 0, raids: [], tech: { have: [], given: {} }, settings: {}, multi: false,
-  prefs: { sens: 1, fov: 75, quality: 'medium', volume: 0.6, fps: false, shake: !matchMedia('(prefers-reduced-motion: reduce)').matches, invert: false, diag: true, ...load(PREFS, {}) }, build: null, tier: 0, rot: 0, hot: 0, linkKind: 'power', linkFrom: null, debug: false, held: () => C.me.inv[C.hot] && C.me.inv[C.hot].i,
+  prefs: { sens: 1, fov: 75, quality: 'auto', tips: true, volume: 0.6, fps: false, shake: !matchMedia('(prefers-reduced-motion: reduce)').matches, invert: false, diag: true, ...load(PREFS, {}) }, build: null, tier: 0, rot: 0, hot: 0, linkKind: 'power', linkFrom: null, debug: false, held: () => C.me.inv[C.hot] && C.me.inv[C.hot].i,
 };
 const goneSet = new Set(), pend = new Map(); let sendRaw = null, seq = 0, world = null, playing = false, ws = null, ping = 0;
-const view = new View($('c'), C), ui = new UI(C, { send, ask, close: closePanel, resume, saveNow, leave }), snd = new Sound(C);
+const view = new View($('c'), C), ui = new UI(C, { send, ask, close: closePanel, resume, saveNow, leave, report: reportText }), snd = new Sound(C);
 window.__game = { C, view, ui, P: null, get world() { return world; }, send, ask };
 
 view.onThud = pos => snd.play('thud', pos.toArray());
 // The player's own body
 const P = window.__game.P = { pos: V(), vel: V(), fwd: V(1, 0, 0), up: V(0, 1, 0), pitch: 0, planet: null, ground: false, on: null, seat: null, drive: false, eye: 1.62, bob: 0, swim: false, climb: false, cool: 0, reload: 0, look: new T.Vector2(), thr: 0, third: false };
 const keys = new Set(); let mouse = false, aim = null, ghost = null, acc = 0, sendAcc = 0, vehAcc = 0, fps = 60, lastErr = '';
-addEventListener('error', e => { lastErr = String(e.message); });
+// Errors are kept so a player can hand them over, and mentioned once.
+const errs = []; function oops(e) { const s = String(e && e.stack || e && e.message || e).slice(0, 700); lastErr = s.split('\n')[0]; const o = errs.find(x => x.s === s); if (o) { o.n++; return; } errs.push({ s, n: 1, at: Math.round(performance.now() / 1000) }); if (errs.length > 6) errs.shift(); if (playing && errs.length === 1) ui.toast('Something went wrong in the game. If it misbehaves, press Esc and use Report a problem', 'bad'); }
+addEventListener('error', e => oops(e.error || e.message)); addEventListener('unhandledrejection', e => oops(e.reason));
+$('c').addEventListener('webglcontextlost', () => { saveNow(); oops('The graphics card stopped drawing (context lost)'); });
+function reportText() {
+  let gpu = 'unknown'; try { const g = view.r.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); gpu = g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER); } catch { /* not told */ }
+  return [`${VERSION}, ${C.multi ? 'shared world' : 'solo'}, seed ${C.settings.seed}, ${C.settings.size}, ground ${C.settings.gen}`, `World time ${Math.round(C.t)} s, ${P.planet.name}, at ${r3(P.pos, 10).join(' ')}, holding ${C.held() || 'nothing'}`, `${Math.round(fps)} fps, graphics ${C.prefs.quality}${C.prefs.quality === 'auto' ? ` (${autoQ})` : ''}, ${innerWidth}x${innerHeight} at ${devicePixelRatio}`, `Buildings ${C.structs.size}, robots ${C.robots.size}`, `Graphics card: ${gpu}`, `Browser: ${navigator.userAgent}`, errs.length ? `Errors:\n${errs.map(e => `[${e.at} s, ${e.n} times] ${e.s}`).join('\n')}` : 'No errors seen'].join('\n');
+}
+// "Automatic" graphics start at medium and drop to low once if the computer cannot keep up.
+let autoQ = 'medium', slowT = 0, slowN = 0;
+function watchSpeed(real) {
+  if (C.prefs.quality !== 'auto' || autoQ === 'low' || ui.open || document.hidden || real > 1 || performance.now() - began < 8000) return; slowT += real; slowN++; if (slowT < 6) return;
+  if (slowN / slowT < 28) { autoQ = 'low'; applyPrefs(); ui.toast('Graphics turned down to keep the game smooth. You can change that in Esc'); } slowT = slowN = 0;
+}
 
 function send(m) { if (sendRaw) sendRaw(m); }
 function ask(m) { return new Promise(r => { const n = ++seq; pend.set(n, r); send({ ...m, n }); }).then(x => { if (x.err) { ui.toast(x.err, 'bad'); snd.play('no'); } return x; }); }
 
 // ---------- Starting ----------
-function applyPrefs() { view.cam.fov = C.prefs.fov; view.quality(C.prefs.quality); snd.volume(C.prefs.volume); keep(PREFS, JSON.stringify(C.prefs)); }
+function applyPrefs() { view.cam.fov = C.prefs.fov; view.quality(C.prefs.quality === 'auto' ? autoQ : C.prefs.quality); snd.volume(C.prefs.volume); keep(PREFS, JSON.stringify(C.prefs)); }
 C.applyPrefs = applyPrefs;
 function startSolo(opts) {
   try { world = new World(opts); } catch (e) { $('err').textContent = `That save could not be opened: ${e.message}`; return; } world.onError = e => { console.error(e); lastErr = String(e.message); };
@@ -49,19 +63,23 @@ function startNet() {
   $('err').textContent = 'Connecting…'; ws = new WebSocket(location.href.replace(/^http/, 'ws').replace(/[#?].*/, '')); ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', pw: $('pw').value, name: $('name').value })); sendRaw = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'refuse') { $('err').textContent = m.err; ws.onclose = null; ws.close(); return; } receive(m); }; ws.onclose = () => { if (playing) { playing = false; unlock(); ui.close(); $('hud').hidden = true; $('menu').hidden = false; $('err').textContent = 'The connection to the host was lost. Reload the page to join again.'; $('go').disabled = true; } else $('err').textContent = 'The host did not answer.'; };
 }
-$('new').onclick = () => { if (stored(SAVE) && !$('new').dataset.sure) { $('new').dataset.sure = 1; $('new').textContent = 'Click again to replace your saved world'; return; } startSolo({ settings: { seed: $('seed').value, size: $('size').value, hard: $('hard').checked } }); };
-$('cont').onclick = () => startSolo({ save: load(SAVE, null) }); $('cont').hidden = !stored(SAVE);
+$('new').onclick = () => { if (stored(SAVE) && !$('new').dataset.sure) { $('new').dataset.sure = 1; $('new').textContent = 'Click again to replace your saved world'; return; } loading(() => startSolo({ settings: { seed: $('seed').value, size: $('size').value, hard: $('hard').checked } })); };
+$('cont').onclick = () => { const save = load(SAVE, null); if (!save) { $('err').textContent = 'The saved world is damaged and cannot be opened.'; return; } loading(() => startSolo({ save })); }; $('cont').hidden = !stored(SAVE); $('new').classList.toggle('main', !stored(SAVE));
+$('keys').innerHTML = controlsHtml(); $('ver').textContent = VERSION; if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) $('err').textContent = 'This needs a keyboard and mouse, so it will not work on a phone or tablet.';
+// Making a world blocks the page for a moment, so the message has to be on screen first.
+let began = 0; function loading(go) { if (playing || !$('veil').hidden) return; $('err').textContent = ''; $('veil').hidden = false; $('veil').className = ''; let gone = false; const run = () => { if (gone) return; gone = true; go(); if (!playing) $('veil').hidden = true; }; requestAnimationFrame(() => setTimeout(run, 20)); setTimeout(run, 400); } // the timer is for a tab that is hidden or too busy to draw
+function unveil() { if ($('veil').hidden || $('veil').className) return; $('veil').className = 'gone'; setTimeout(() => { $('veil').hidden = true; }, 700); }
 $('go').onclick = () => { if ($('pw').value.length < 8) { $('err').textContent = 'Use at least 8 characters.'; return; } C.prefs.diag = $('diag').checked; startNet(); };
 fetch('info.json').then(r => r.ok ? r.json() : null).then(i => { if (i && i.multi) { $('solo').hidden = true; $('join').hidden = false; document.querySelector('#menu h1').textContent = i.name; } }).catch(() => {});
 
 function begin(m) {
-  C.id = m.you; C.multi = m.multi; C.settings = m.settings; C.t = m.tm; C.tech = m.tech; C.raids = m.raid || []; C.planets = makePlanets(m.settings.seed, m.settings.size); C.place = { planets: C.planets, structs: C.structs, gone: id => goneSet.has(id) };
+  C.id = m.you; C.multi = m.multi; C.settings = m.settings; C.t = m.tm; C.tech = m.tech; C.raids = m.raid || []; C.planets = makePlanets(m.settings.seed, m.settings.size, m.settings.gen); C.place = { planets: C.planets, structs: C.structs, gone: id => goneSet.has(id) };
   if (m.digs) m.digs.forEach((l, i) => { for (const x of l) C.planets[i].setDig(...x); }); for (const id of m.gone) goneSet.add(id); for (const s of m.structs) C.structs.set(s.id, netStruct(s)); for (const l of m.links) C.links.set(l.id, l); for (const d of m.drops) C.drops.set(d.id, d); for (const p of m.players) C.players.set(p.id, { ...p }); view.setPlanets(C.planets);
-  teleport(m.pos); P.fwd.fromArray(m.fwd); $('menu').hidden = true; $('hud').hidden = false; playing = true; applyPrefs(); lock(); last = performance.now();
-  if (m.fresh) { ui.toast('Press E on loose sticks, stones, plants and scrap to collect them'); setTimeout(() => ui.toast('Right-click with the hammer to open the building menu. Tab opens crafting'), 5000); } if (C.multi && C.prefs.diag) ui.toast('Frame rate, ping and errors are shared with this host. Turn it off in Esc settings');
+  teleport(m.pos); P.fwd.fromArray(m.fwd); $('menu').hidden = true; $('hud').hidden = false; playing = true; applyPrefs(); lock(); last = began = performance.now(); if (m.fresh) Object.assign(C.prefs, { tip: 0, told: [] }); walked.copy(P.pos);
+  if (C.multi && C.prefs.diag) ui.toast('Frame rate, ping and errors are shared with this host. Turn it off in Esc settings');
 }
 function netStruct(d) { const s = new Structure(d); s.net = { p: s.pos.clone(), q: s.quat.clone() }; return s; }
-function teleport(pos) { P.pos.fromArray(pos); P.vel.set(0, 0, 0); P.planet = near(P.pos); P.planet.upAt(P.pos, P.up); P.on = null; }
+function teleport(pos) { P.pos.fromArray(pos); P.vel.set(0, 0, 0); P.planet = near(P.pos); P.planet.upAt(P.pos, P.up); P.on = null; view.arrive(P.pos); }
 const near = p => { const [x, y] = C.planets; return p.distanceTo(x.center) - x.R < p.distanceTo(y.center) - y.R ? x : y; };
 
 // ---------- Messages from the world ----------
@@ -100,10 +118,10 @@ const REC = {
 function receive(m) { const f = REC[m.t]; if (f) f(m); }
 
 // ---------- Input ----------
-let locked = false, filling = false; const free = () => playing && !ui.open && !C.me.down;
+let locked = false, filling = false, unlockedAt = 0; const free = () => playing && !ui.open && !C.me.down;
 function lock() { try { const r = $('c').requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch { /* drag to look instead */ } } function unlock() { if (document.pointerLockElement) document.exitPointerLock(); mouse = filling = false; }
-function closePanel() { send({ t: 'close' }); ui.close(); lock(); } function resume() { ui.close(); lock(); }
-document.addEventListener('pointerlockchange', () => { const was = locked; locked = !!document.pointerLockElement; if (locked && ui.open) { unlock(); return; } if (was && !locked && playing && !ui.open && document.hasFocus()) { if (C.build) C.build = null; ui.pause(); saveNow(); } });
+function closePanel() { send({ t: 'close' }); ui.close(); lock(); } function resume() { ui.close(); unlockedAt = performance.now(); lock(); }
+document.addEventListener('pointerlockchange', () => { const was = locked; locked = !!document.pointerLockElement; unlockedAt = performance.now(); if (locked && ui.open) { unlock(); return; } if (was && !locked && playing && !ui.open && document.hasFocus()) { if (C.build) C.build = null; ui.pause(); saveNow(); } });
 addEventListener('mousemove', e => {
   if (!free() || (!locked && !(e.buttons & 1))) return; const k = 0.0021 * C.prefs.sens * (view.cam.fov / 75), dx = clamp(e.movementX, -300, 300), dy = clamp(e.movementY, -300, 300); P.fwd.applyAxisAngle(P.seat ? UP : P.up, -dx * k); P.pitch = clamp(P.pitch - dy * k * (C.prefs.invert ? -1 : 1), -1.53, 1.53); P.look.set(clamp(dx * 0.05, -1, 1), clamp(dy * 0.05, -1, 1));
 });
@@ -115,6 +133,7 @@ function hot(i) { if (C.hot === i) return; C.hot = i; C.build = null; C.linkFrom
 const turn = d => { const sl = PIECES[C.build].slot; C.rot = C.rot + d; if (sl === 'edge') C.rot &= 1; };
 addEventListener('keydown', e => {
   if (!playing || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (e.code === 'Escape' && playing) e.target.blur(); return; } if (['Tab', 'Space', 'F3', 'Quote', 'Slash'].includes(e.code)) e.preventDefault(); if (e.repeat) return;
+  if (e.code === 'KeyH' && ui.open !== 'prog') { C.prefs.tips = !C.prefs.tips; applyPrefs(); ui.toast(C.prefs.tips ? 'Tips on' : 'Tips off. H brings them back'); return; }
   if (ui.open) { if (['Escape', 'Tab', 'KeyE'].includes(e.code)) closePanel(); return; } keys.add(e.code); if (e.code === 'F3') { C.debug = !C.debug; return; }
   if (C.me.down) { if (e.code === 'KeyG') send({ t: 'giveup' }); if (e.code === 'Escape') { ui.pause(); unlock(); } return; }
   switch (e.code) {
@@ -169,11 +188,20 @@ function findAim() {
   aim = best;
 }
 const NAMES = { stick: 'sticks', pebble: 'stones', fern: 'plant fiber', plate: 'metal plate', gear: 'gear', spring: 'spring', pipe: 'pipe', coil: 'copper coil', board: 'circuit board', tire: 'tire', canister: 'canister', bracket: 'bracket', antenna: 'antenna', berry: 'berries', potato: 'potatoes', tomato: 'tomatoes', corn: 'corn' };
+const foodHint = d => !d || !d.eat ? '' : C.held() === 'dirty_water' ? 'Click to drink. It will make you a little sick unless you boil it' : C.held() === 'bandage' ? 'Click to bandage yourself' : d.eat.f ? 'Click to eat' : 'Click to drink';
+// The tip line. The list only moves forward, so an old world skips straight to what it has not done.
+const walked = V(); let moved = 0, alertNow = null;
+function tip() {
+  if (!C.prefs.tips || C.me.down || ui.open) return ''; const d = walked.distanceTo(P.pos); if (d > 0.5) { if (d < 6) moved += d; walked.copy(P.pos); }
+  const g = { me: C.me, moved, count: i => ui.count(i), has: k => { for (const s of C.structs.values()) if (s.of(k).length) return true; return false; } }, told = C.prefs.told ||= [];
+  if (alertNow && (alertNow.done ? alertNow.done(g) : C.t > alertNow.end)) alertNow = null; if (!alertNow) { const x = ALERTS.find(x => !told.includes(x.k) && x.when(g)); if (x) { told.push(x.k); alertNow = { ...x, end: C.t + (x.secs || 0) }; } }
+  if (alertNow) return alertNow.t(g); let k = C.prefs.tip || 0; while (STEPS[k] && STEPS[k].done(g)) k++; if (k !== C.prefs.tip) { C.prefs.tip = k; keep(PREFS, JSON.stringify(C.prefs)); if (k === STEPS.length) ui.toast('That covers the basics. The rest is up to you. Controls are listed under Esc'); } return STEPS[k] ? STEPS[k].t(g) : '';
+}
 function prompt() {
-  if (C.me.down) return C.me.down.why === 'air' ? `You ran out of oxygen and are unconscious.\n${C.multi ? 'A friend can bring you round with an Oxygen Can or food.' : ''} Press G to wake at your bed (${C.me.down.left})` : `You are down. ${C.multi ? 'A friend can revive you with food.\n' : ''}Press G to give up and wake at your bed (${C.me.down.left})`;
+  if (C.me.down) return C.me.down.why === 'air' ? `You ran out of oxygen and are unconscious.\n${C.multi ? 'A friend can bring you round with an Oxygen Can or food.' : ''} Press G to wake ${C.me.bed ? 'at your bed' : 'where you started'} (${C.me.down.left})` : `You are down. ${C.multi ? 'A friend can revive you with food.\n' : ''}Press G to give up and wake ${C.me.bed ? 'at your bed' : 'where you started'} (${C.me.down.left})`;
   if (C.build) { const g = ghost, cost = pieceCost(C.build, C.tier), miss = Object.entries(cost).filter(([i, n]) => ui.count(i) < n).map(([i, n]) => `${n - ui.count(i)} more ${ITEMS[i].n.toLowerCase()}`); return `${g && !g.err ? 'Click to place' : g ? g.err : 'Aim at the ground or a building'}\n${PIECES[C.build].n}: ${ui.cost(cost)}${miss.length ? `\nMissing ${miss.join(', ')}` : ''}\nR turns, right-click for the menu`; }
   if (P.seat) return ''; if (C.held() === 'linker') { const L = LINKS[C.linkKind]; return `${L.n} (${ui.cost(L.cost)}). R changes type\n${C.linkFrom ? 'Click the second machine' : aim && aim.piece ? `Click to start from ${PIECES[aim.piece.t].n}` : 'Click the first machine'}`; }
-  const g = aim; if (!g && C.held() === 'shovel') { const at = groundAim(); if (at) { const no = checkDig(C.place, P.planet, at), back = checkDig(C.place, P.planet, at, true) ? '' : `\nRight-click to fill in (${DIG.fill} dirt or sand)`; return (no || `Click to dig ${P.planet.sandy(at) ? 'sand' : 'dirt'}`) + back; } } if (!g) return P.planet.sea && P.planet.groundAt(P.pos).alt < 1.6 ? 'E  Drink, or fill a bottle' : C.held() === 'hammer' && !C.structs.size ? 'Right-click to build' : '';
+  const g = aim; if (!g && C.held() === 'shovel') { const at = groundAim(); if (at) { const no = checkDig(C.place, P.planet, at), back = checkDig(C.place, P.planet, at, true) ? '' : `\nRight-click to fill in (${DIG.fill} dirt or sand)`; return (no || `Click to dig ${P.planet.sandy(at) ? 'sand' : 'dirt'}`) + back; } } if (!g) return P.planet.sea && P.planet.groundAt(P.pos).alt < 1.6 ? 'E  Drink, or fill a bottle' : C.held() === 'hammer' && !C.structs.size && canPay(C.me.inv, pieceCost('foundation', 0)) ? 'Right-click to build' : foodHint(ITEMS[C.held()]);
   if (g.player) return g.player.dn ? `E  Revive ${g.player.name} with food` : g.player.name; if (g.robot) return g.robot.k === 'trader' ? 'E  Trade' : g.robot.k === 'scrapbot' ? `E  ${g.robot.n}` : `${BOTS[g.robot.k].n}  ${g.robot.hp}%`; if (g.drop) return `E  Pick up ${g.drop.i ? `${g.drop.n} ${ITEMS[g.drop.i].n}` : 'bundle'}`;
   if (g.item) { const i = g.item; if (i.type === 'giant') return `Giant tree. Nothing can cut it down\n${P.trunk ? 'W climbs, look down or S to go down, Space lets go' : `Walk into it and hold W to climb${C.held() === 'hammer' ? '. Right-click for a Tree Platform' : ''}`}`; if (i.kind === 'tree') return C.held() === 'hatchet' || C.held() === 'cutter' ? 'Click to chop' : 'Tree. A hatchet is best'; if (i.kind === 'rock' || i.kind === 'ore') return `${i.kind === 'ore' ? { titan: 'Titanium ore', crystal: 'Power crystal', ice: 'Ice' }[i.type] : 'Rock'}${C.held() === 'pickaxe' || C.held() === 'cutter' ? '. Click to break' : '. A pickaxe is best'}`; if (i.kind === 'wreck') return `Rocket wreckage${['pickaxe', 'cutter', 'hatchet'].includes(C.held()) ? '. Click to salvage' : '. A pickaxe can salvage it'}`; return `E  Take ${NAMES[i.type] || i.type}`; }
   const p = g.piece, D = PIECES[p.t]; let s = p.t === 'door' ? `E  ${p.st && p.st.on ? 'Close' : 'Open'}` : p.t === 'seat' ? `E  ${g.s.of('seat')[0] === p ? 'Drive' : 'Ride'}` : p.t === 'planter' ? (p.st && p.st.g && p.st.g.some(x => x && x[1] >= 4) ? 'E  Harvest' : 'E  Plant or water') : D.act || D.use ? `E  ${D.n}` : C.held() === 'hammer' ? D.n : ''; if (C.held() === 'hammer') s += `\nX  Take apart   F  ${p.hp < pieceMaxHp(p.t, p.m | 0) ? `Repair (${Math.round(p.hp / pieceMaxHp(p.t, p.m | 0) * 100)}%)` : D.units && (p.m | 0) < 2 ? `Upgrade to ${TIERS[(p.m | 0) + 1].n}` : 'Repair'}`; return s;
@@ -308,7 +336,7 @@ function others(dt) {
 // ---------- The frame ----------
 let last = 0, hudAcc = 0, saveAcc = 0, aimAcc = 0, simAcc = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const real = (now - last) / 1000; last = now; if (!playing) return; const dt = clamp(real, 0.001, 0.1); fps += (1 / Math.max(real, 0.001) - fps) * 0.05;
+  requestAnimationFrame(frame); const real = (now - last) / 1000; last = now; if (!playing) return; watchSpeed(real); if (now - began > 600) unveil(); const dt = clamp(real, 0.001, 0.1); fps += (1 / Math.max(real, 0.001) - fps) * 0.05;
   const stop = !C.multi && ui.paused; if (!stop) {
     if (world) { simAcc += dt; while (simAcc >= 0.05) { world.tick(0.05); simAcc -= 0.05; } } C.t += 0; P.cool -= dt; P.reload -= dt; vehicles(dt); if (!P.seat) walk(dt);
     sendAcc += dt; if (sendAcc > 0.08) { sendAcc = 0; const f = P.seat ? v.copy(P.fwd).applyQuaternion(P.seat.s.quat) : P.fwd; send({ t: 'move', pos: r3(P.pos), f: r3(f), pi: P.pitch, h: C.hot, an: P.seat ? 0 : P.swim ? 1 : P.climb ? 2 : P.reload > 0 ? 3 : !P.ground ? 4 : 0, on: P.on ? P.on.id : null }); }
@@ -320,12 +348,13 @@ function frame(now) {
   hudAcc += dt; if (hudAcc > 0.1) { hudAcc = 0; hud(); } saveAcc += dt; if (saveAcc > 20) { saveAcc = 0; if (world) saveNow(); send({ t: 'ping', c: performance.now() }); if (C.multi && C.prefs.diag) send({ t: 'diag', fps, ping, err: lastErr }); }
   snd.frame(dt, P, C, G);
 }
+let shownTip = '';
 function hud() {
-  $('prompt').textContent = ui.open ? '' : prompt(); ui.bars(); const p = P.planet, lt = p.localTime(P.pos, C.t), lines = [`${p.name}, ${String(Math.floor(lt)).padStart(2, '0')}:${String(Math.floor(lt % 1 * 60)).padStart(2, '0')}`]; for (const r of C.raids) { const s = C.structs.get(r.s), l = Math.max(0, r.at - C.t); lines.push(r.on ? `Night raid: ${r.left} robots left` : `Raid on ${s ? 'the garden' : 'a garden'} in ${Math.floor(l / 60)}:${String(Math.floor(l % 60)).padStart(2, '0')}`); }
+  $('prompt').textContent = ui.open ? '' : prompt(); ui.bars(); const tp = tip(); if (tp !== shownTip) { shownTip = tp; $('tip').hidden = !tp; $('tip').firstElementChild.textContent = tp; } $('look').hidden = !free() || locked || performance.now() - unlockedAt < 900; const p = P.planet, lt = p.localTime(P.pos, C.t), lines = [`${p.name}, ${String(Math.floor(lt)).padStart(2, '0')}:${String(Math.floor(lt % 1 * 60)).padStart(2, '0')}`]; for (const r of C.raids) { const s = C.structs.get(r.s), l = Math.max(0, r.at - C.t); lines.push(r.on ? `Night raid: ${r.left} robots left` : `Raid on ${s ? 'the garden' : 'a garden'} in ${Math.floor(l / 60)}:${String(Math.floor(l % 60)).padStart(2, '0')}`); }
   for (const o of C.players.values()) if (o.id !== C.id && o.at) { v.copy(o.at).sub(P.pos); const dist = v.length(); v.addScaledVector(P.up, -v.dot(P.up)); const f = P.seat ? w.copy(P.fwd).applyQuaternion(P.seat.s.quat) : w.copy(P.fwd), ang = Math.atan2(v.dot(a.crossVectors(f, P.up)), v.dot(f)); lines.push(`${'↑↗→↘↓↙←↖'[(Math.round(ang / (Math.PI / 4)) + 8) % 8]} ${o.name} ${(o.pl | 0) !== p.index ? 'on the other planet' : `${Math.round(dist)} m`}, ${o.dn ? 'NEEDS HELP' : `${o.hp}%`}`); } $('top').textContent = lines.join('\n'); $('top').className = C.raids.length ? 'bad' : '';
   let vt = ''; const s = P.seat && P.seat.s || (P.on && P.on.kind === 'rocket' ? P.on : null); if (s) { vt = `${Math.round(s.vel.length() * 3.6)} km/h`; if (s.kind === 'rocket') { const R = rocketPower(s), R0 = rooms(s); vt += `\nHeight ${Math.round(p.groundAt(s.pos).clear)} m\nFuel ${Math.round(R.fuel)} / ${R.fuelMax}${R.chMax ? `\nBattery ${Math.round(R.ch)} / ${R.chMax}` : ''}\nLift ${R.twr.toFixed(1)}× weight${R.twr < 1.05 ? ' (too heavy or no fuel)' : ''}\n${R0.leaks ? `NOT SEALED: ${R0.leaks} opening${R0.leaks > 1 ? 's' : ''}` : 'Sealed'}`; if (C.settings.hard) vt += `\nThrottle ${Math.round(P.thr * 100)}%`; if (P.drive) vt += C.settings.hard ? '\nSpace/C throttle, W/S pitch, A/D turn, arrows roll\nG autopilot, V view, E leave' : '\nSpace up, C down, WASD fly, Shift faster\nG autopilot to other planet, V view, E leave'; } else if (P.drive) vt += s.kind === 'car' ? `${s.of('wheel').length ? '' : '\nNo wheels yet'}\nWASD drive, Space brake, V view, E leave` : `${s.of('propeller').length ? '' : '\nNo propeller yet'}\nWASD steer, Space brake, V view, E leave`; } $('veh').textContent = vt;
   $('dbg').textContent = C.debug ? `${VERSION}\n${Math.round(fps)} fps, ${Math.round(ping)} ms\n${view.r.info.render.calls} calls, ${(view.r.info.render.triangles / 1000).toFixed(0)}k tris\npos ${r3(P.pos, 10).join(' ')}\nheight ${G.alt.toFixed(1)}  ground ${G.ground.toFixed(1)}\nground ${P.ground} on ${P.on ? P.on.id : '-'} speed ${P.vel.length().toFixed(1)}\nbuildings ${C.structs.size} robots ${C.robots.size}\nseed ${C.settings.seed}\n${lastErr}` : C.prefs.fps ? `${Math.round(fps)} fps` : '';
 }
 // Robots are built while nothing much is happening, so the first one to turn up does not cause a stutter.
 { const kinds = Object.keys(BOTS); const next = () => { if (C.id == null) { setTimeout(next, 500); return; } const k = kinds.shift(); if (!k) return; const o = makeRig(k, view.mat); setTimeout(() => { detail(o, true); setTimeout(next, 150); }, 150); }; setTimeout(next, 2500); }
-addEventListener('pagehide', () => { if (world) saveNow(); }); requestAnimationFrame(t => { last = t; frame(t); });
+addEventListener('pagehide', () => { if (world) saveNow(); }); window.__game.ready = true; requestAnimationFrame(t => { last = t; frame(t); });

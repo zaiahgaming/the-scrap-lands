@@ -2,8 +2,8 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#15181a;color:#e9e4d8;font:15px/1.4 "Segoe UI",system-ui,sans-serif}
 [hidden]{display:none!important}
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
-#menu{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;padding:20px;background:linear-gradient(180deg,#24303a,#6b4a33 70%,#2a211b)}
-#menu>div{max-width:540px;background:#181b1de8;padding:28px 32px;border-radius:6px}
+#menu{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;padding:20px;background:#2a2f2c url(title.jpg) center/cover}
+#menu>div{max-width:600px;background:#181b1de8;padding:28px 32px;border-radius:6px}
 h1{margin:0 0 6px;font-size:38px;line-height:1.1}
 h2{margin:0 0 10px;font-size:20px}
 h3{margin:14px 0 6px;font-size:15px;color:#e0a55c}
@@ -21,7 +21,10 @@ button.main{background:#a8602a;border-color:#c97a3d}
 #cross{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000}
 #prompt{position:absolute;top:calc(50% + 26px);width:100%;text-align:center;white-space:pre-line}
 #top{position:absolute;top:12px;width:100%;text-align:center;white-space:pre-line}
-#toasts{position:absolute;left:18px;top:60px;max-width:340px}
+#left{position:absolute;left:18px;top:14px;width:330px}
+#tip{background:#15181acc;border-left:3px solid #e9a14f;padding:8px 12px;margin-bottom:8px;border-radius:4px}
+#tip small{display:block;color:#b7b1a4;font-size:12px;margin-top:3px}
+#look{position:absolute;top:30%;left:50%;transform:translateX(-50%);background:#15181acc;padding:8px 16px;border-radius:4px}
 #toasts div{background:#15181acc;padding:5px 10px;margin-bottom:5px;border-radius:4px}
 #chat{position:absolute;left:18px;bottom:150px;max-width:380px;font-size:14px}
 #chat input{pointer-events:auto;width:320px}
@@ -66,3 +69,22 @@ button.main{background:#a8602a;border-color:#c97a3d}
 .list button:has(img){position:relative;padding-left:60px;min-height:58px}
 .list button img{position:absolute;left:6px;top:0;bottom:0;margin:auto;width:48px;height:48px}
 .list button:disabled img{filter:grayscale(1)}
+.list button:disabled{opacity:.72}
+.big{font-size:17px;padding:10px 20px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;margin-top:8px}
+.opts .r{grid-column:1/-1}
+.keys{display:grid;grid-template-columns:1fr 1fr;gap:3px 18px;margin:0;font-size:13px}
+.keys div{display:flex;gap:8px}
+.keys dt{flex:0 0 92px;font-weight:600}
+.keys dd{margin:0;color:#c9c3b6}
+.sl{display:grid;grid-template-columns:108px 1fr 40px;gap:8px;align-items:center}
+.sl input{width:100%;padding:0;accent-color:#e9a14f}
+input[type=checkbox]{accent-color:#e9a14f}
+a{color:#e9a14f}
+.btn{background:#2b3135;border:1px solid #4a5359;border-radius:4px;padding:7px 10px;color:inherit;text-decoration:none}
+textarea{display:block;width:100%;margin-top:4px;resize:vertical}
+.rep{white-space:pre-wrap;overflow-wrap:anywhere;background:#1115;border:1px solid #3a4247;border-radius:4px;padding:8px 10px;font:12px/1.45 ui-monospace,monospace;max-height:220px;overflow:auto;user-select:text}
+#veil{position:fixed;inset:0;display:grid;place-items:center;background:#15181a;font-size:20px;pointer-events:none;transition:opacity .6s}
+#veil.gone{opacity:0}
+#drag{position:fixed;left:0;top:0;width:46px;height:46px;pointer-events:none;z-index:9}
+body:has(#panel:not([hidden])) :is(#hot,#hotname){visibility:hidden}

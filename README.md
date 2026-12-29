@@ -23,6 +23,14 @@ Each player's password finds their saved progress. The host stores only a salted
 
 Players can share frame rate, ping and error messages with the host. The join screen says so, and it can be turned off there or in Esc settings.
 
+## Playtesting
+
+What helps most: play for half an hour without reading further than this, and note where you got stuck, bored or confused. **Esc → Report a problem** makes a report with the details needed (world seed, position, graphics card, browser, errors). Copy it, or open it as an issue on GitHub. Nothing is sent by itself.
+
+Tips for the first steps show in the top left. **H** hides them. Controls are on the title screen and under **Esc**. Graphics start on automatic, which drops from medium to low if the frame rate stays under 28.
+
+Good to know: the world saves in your browser, so clearing site data deletes it, and there is one saved world at a time.
+
 ## First ten minutes
 
 1. Press **E** on loose sticks, stones, ferns and scrap.
@@ -51,6 +59,6 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 | `shared/` | The whole simulation. Runs in the browser for single-player and in Node for multiplayer |
 | `client/` | Drawing, input, panels, sound |
 | `server/` | Hosts a shared world |
-| `test/` | `npm test` for the rules; `test/opening.mjs`, `test/dig.mjs`, `test/pit.mjs`, `test/giant.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load`; `test/raids.mjs` measures how hard raids are |
+| `test/` | `npm test` for the rules; `test/first.mjs`, `test/opening.mjs`, `test/dig.mjs`, `test/pit.mjs`, `test/giant.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load`; `test/raids.mjs` measures how hard raids are |
 
 Uses [three.js](https://threejs.org) (MIT, in `vendor/`) and [ws](https://github.com/websockets/ws).

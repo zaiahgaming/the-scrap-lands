@@ -3,19 +3,28 @@ import { ITEMS, PIECES, CATS, TIERS, RECIPES, TECH, TRADES, SENSOR_MODES, SUIT_A
 import { BLOCKS, BLOCK_CATS, makeBlock } from '../shared/program.js';
 import { count, canPay } from '../shared/inv.js';
 import { pic } from './icons.js';
+import { controlsHtml } from './tips.js';
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+const ISSUES = 'https://github.com/zaiahgaming/the-scrap-lands/issues/new';
 
 export class UI {
   constructor(C, api) {
     this.C = C; this.api = api; this.open = null; this.sel = null; this.el = $('panel'); this.cat = 'base'; this.x = null;
     this.el.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const [f, ...a] = b.dataset.a.split('|'); this[`do_${f}`](...a, e); });
     this.el.addEventListener('contextmenu', e => { const b = e.target.closest('[data-slot]'); if (b) { e.preventDefault(); const [s, i] = b.dataset.slot.split('|'); this.quick(s, +i); } });
+    // Dragging: press on a full slot, move, let go over another. Letting go outside the panel drops the stack.
+    let from = null, img = null; const end = () => { if (img) img.remove(); from = img = null; };
+    this.el.addEventListener('pointerdown', e => { const b = e.target.closest('[data-slot]'), g = b && b.querySelector('img'); if (e.button || !g || e.shiftKey) return; from = { s: b.dataset.slot.split('|'), src: g.src, x: e.clientX, y: e.clientY }; });
+    addEventListener('pointermove', e => { if (!from) return; if (!this.open) { end(); return; } if (!img && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 7) { img = document.createElement('img'); img.id = 'drag'; img.src = from.src; document.body.append(img); this.sel = null; } if (img) img.style.transform = `translate(${e.clientX - 23}px,${e.clientY - 23}px)`; });
+    addEventListener('pointerup', e => { if (!img) { from = null; return; } const [s, i] = from.s, at = document.elementFromPoint(e.clientX, e.clientY), b = at && at.closest('[data-slot]'); end(); if (!this.open) return; if (b) { const [t, j] = b.dataset.slot.split('|'); if (s === t && i === j) this.skip = performance.now(); else this.api.ask({ t: 'mv', a: s, b: t, i: +i, j: +j }); } else if (s === 'me' && at && !at.closest('#panel')) this.api.send({ t: 'drop', i: +i }); });
+    addEventListener('pointercancel', end); this.el.addEventListener('dragstart', e => e.preventDefault());
     this.el.addEventListener('change', e => { const b = e.target.closest('[data-c]'); if (b) { const [f, ...a] = b.dataset.c.split('|'); this[`set_${f}`](...a, b); } });
   }
-  get paused() { return this.open === 'pause'; }
+  get paused() { return this.open === 'pause' || this.open === 'report'; }
   count(i) { return count(this.C.me.inv, i); }
   cost(c) { return Object.entries(c).map(([i, n]) => `${n} ${ITEMS[i].n.toLowerCase()}`).join(', '); }
-  costHtml(c) { return Object.entries(c).map(([i, n]) => { const t = `${n} ${ITEMS[i].n.toLowerCase()}`; return this.count(i) >= n ? t : `<u>${t}</u>`; }).join(', '); }
+  costHtml(c) { return Object.entries(c).map(([i, n]) => { const t = `${n} ${ITEMS[i].n.toLowerCase()}`; const have = this.count(i); return have >= n ? t : `<u>${have}/${t}</u>`; }).join(', '); }
   techName(k) { return TECH[k].n; }
   show(k) { this.open = k; this.el.hidden = false; this.sel = null; this.draw(); }
   close() { this.open = null; this.x = null; this.sel = null; this.el.hidden = true; }
@@ -24,12 +33,12 @@ export class UI {
   typeChat(done) { const i = document.createElement('input'); i.maxLength = 160; i.placeholder = 'Say something'; $('chat').append(i); i.focus(); let end = false; const f = t => { if (end) return; end = true; i.remove(); done(t); }; i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') f(i.value); if (e.key === 'Escape') f(''); }; i.onblur = () => f(''); }
   bars() { const m = this.C.me, b = (n, x, c, t = Math.round(x)) => `<div><i style="width:${Math.max(0, Math.min(100, x))}%;background:${c}"></i><span>${n} ${t}</span></div>`; const h = b('Health', m.hp, '#a83f34') + b('Food', m.food, '#a87a2f') + b('Water', m.water, '#33779c') + (m.suit ? b('Suit air', m.suit.air / SUIT_AIR * 100, '#4f9a8b', `${Math.floor(m.suit.air / 60)}:${String(Math.floor(m.suit.air % 60)).padStart(2, '0')}`) : '') + (m.choke > 0 ? b('NO AIR', 100 - m.choke * 4, '#c9502f', '') : ''); if (h !== this.lastBars) $('bars').innerHTML = this.lastBars = h; }
   slot(s, side, i, on) { const g = s && ITEMS[s.i].gun; return `<button class="s ${on ? 'on' : ''} ${this.sel && this.sel[0] === side && this.sel[1] === i ? 'sel' : ''}" data-a="slot|${side}|${i}" data-slot="${side}|${i}" ${s ? `title="${esc(ITEMS[s.i].n)}${ITEMS[s.i].desc ? `. ${esc(ITEMS[s.i].desc)}` : ''}"` : 'aria-label="Empty slot"'}>${s ? `${pic('item', s.i)}<em>${esc(ITEMS[s.i].n)}</em><b>${g ? `${s.d || 0}/${g.mag}` : s.n > 1 ? s.n : ''}</b>` : ''}</button>`; }
-  refresh() { const C = this.C; $('hot').innerHTML = C.me.inv.slice(0, 8).map((s, i) => this.slot(s, 'hud', i, i === C.hot)).join(''); const hs = C.me.inv[C.hot]; $('hotname').textContent = hs ? ITEMS[hs.i].n : ''; if (this.open && this.open !== 'prog' && this.open !== 'pause') this.draw(); }
+  refresh() { const C = this.C; $('hot').innerHTML = C.me.inv.slice(0, 8).map((s, i) => this.slot(s, 'hud', i, i === C.hot)).join(''); const hs = C.me.inv[C.hot]; $('hotname').textContent = hs ? ITEMS[hs.i].n : ''; if (this.open && this.open !== 'prog' && !this.paused) this.draw(); }
   draw() {
     if (!this.open) return; const f = document.activeElement, top = this.el.scrollTop; if (f && this.el.contains(f) && /INPUT|SELECT/.test(f.tagName)) return;
     const h = this[`v_${this.open}`](); if (h === this.last && this.lastOpen === this.open) return; this.last = h; this.lastOpen = this.open; this.el.innerHTML = h; this.el.scrollTop = top;
   }
-  bagHtml() { const m = this.C.me; return `<div class="inv">${m.inv.map((s, i) => this.slot(s, 'me', i, i === this.C.hot)).join('')}</div><p class="k">Click a slot, then another, to move. The first row is your hotbar.${this.x && this.x.inv ? ' Right-click sends a stack across.' : ''}</p><div class="row"><button data-a="useSel">Use or wear</button><button data-a="half">Move half</button><button data-a="dropSel">Drop</button>${m.suit ? '<button data-a="unsuit">Take off suit</button>' : ''}</div>`; }
+  bagHtml() { const m = this.C.me; return `<div class="inv">${m.inv.map((s, i) => this.slot(s, 'me', i, i === this.C.hot)).join('')}</div><p class="k">Drag things to move them, or outside this window to drop them. The first row is your hotbar.${this.x && this.x.inv ? ' Right-click sends a stack across.' : ''}</p><div class="row"><button data-a="useSel">Use or wear</button><button data-a="half">Move half</button><button data-a="dropSel">Drop</button>${m.suit ? '<button data-a="unsuit">Take off suit</button>' : ''}</div>`; }
   craftHtml() { const C = this.C; return `<div class="list">${RECIPES.map((r, i) => [r, i]).sort((a, b) => !!b[0].top - !!a[0].top).map(([r, i]) => { const lock = r.tech && !C.tech.have.includes(r.tech), at = r.at === 'bench' ? 'Workbench. ' : r.at === 'fire' ? 'Campfire. ' : ''; return `<button data-a="craft|${i}" ${lock || !canPay(C.me.inv, r.cost) ? 'disabled' : ''}>${pic('item', r.out)}${esc(ITEMS[r.out].n)}${r.n > 1 ? ` × ${r.n}` : ''}<small>${lock ? `Needs ${TECH[r.tech].n}` : at + this.costHtml(r.cost)}</small></button>`; }).join('')}</div>`; }
 
   bag() { this.show('bag'); }
@@ -75,7 +84,7 @@ export class UI {
 
   // ---------- Slots ----------
   quick(side, i) { if (this.x && this.x.inv) this.api.ask({ t: 'mv', a: side, b: side === 'me' ? 'pc' : 'me', i }); }
-  do_slot(side, i, e) { i = +i; if (side === 'hud') return; if (e.shiftKey) { this.quick(side, i); return; } if (!this.sel) { const inv = side === 'me' ? this.C.me.inv : this.x.inv; if (inv[i]) this.sel = [side, i]; } else { const [s, j] = this.sel; this.sel = null; if (s !== side || j !== i) this.api.ask({ t: 'mv', a: s, b: side, i: j, j: i, k: this.splitN }); this.splitN = undefined; } this.draw(); }
+  do_slot(side, i, e) { i = +i; if (side === 'hud' || performance.now() - (this.skip || -1e9) < 60) return; if (e.shiftKey) { this.quick(side, i); return; } if (!this.sel) { const inv = side === 'me' ? this.C.me.inv : this.x.inv; if (inv[i]) this.sel = [side, i]; } else { const [s, j] = this.sel; this.sel = null; if (s !== side || j !== i) this.api.ask({ t: 'mv', a: s, b: side, i: j, j: i, k: this.splitN }); this.splitN = undefined; } this.draw(); }
   mine() { if (!this.sel || this.sel[0] !== 'me') { this.toast('Click something in your backpack first'); return -1; } return this.sel[1]; }
   do_useSel() { const i = this.mine(); if (i >= 0) { this.api.ask({ t: 'use', i }); this.sel = null; } }
   do_dropSel() { const i = this.mine(); if (i >= 0) { this.api.send({ t: 'drop', i }); this.sel = null; } }
@@ -85,9 +94,15 @@ export class UI {
   // ---------- Pause and settings ----------
   pause() { this.show('pause'); }
   v_pause() {
-    const p = this.C.prefs, s = this.C.settings, r = (k, n, a, b, st) => `<label>${n} <input type="range" min="${a}" max="${b}" step="${st}" value="${p[k]}" data-c="pref|${k}"></label>`, c = (k, n) => `<label><input type="checkbox" ${p[k] ? 'checked' : ''} data-c="pref|${k}"> ${n}</label>`, w = (k, n) => `<label><input type="checkbox" ${s[k] ? 'checked' : ''} data-c="world|${k}"> ${n}</label>`;
-    return `<h2>${this.C.multi ? 'Menu' : 'Paused'}</h2><div class="row"><button class="main" data-a="resume">Back to game</button>${this.C.multi ? '' : '<button data-a="save">Save now</button>'}<button data-a="quit">${this.C.multi ? 'Leave world' : 'Save and quit'}</button></div><div class="cols"><div style="width:300px"><h3>Settings</h3>${r('sens', 'Mouse speed', 0.2, 3, 0.1)}${r('fov', 'Field of view', 60, 105, 1)}${r('volume', 'Sound', 0, 1, 0.05)}<label>Graphics <select data-c="pref|quality">${['low', 'medium', 'high'].map(q => `<option ${q === p.quality ? 'selected' : ''}>${q}</option>`).join('')}</select></label>${c('invert', 'Invert up and down')}${c('shake', 'Camera shake')}${c('fps', 'Show FPS')}${this.C.multi ? c('diag', 'Share frame rate, ping and errors with the host') : ''}</div><div><h3>World: ${esc(s.name)}</h3><p>Seed ${esc(s.seed)}, ${esc(s.size)} planets</p>${this.C.multi ? '<p class="k">Only the host can change world rules.</p>' : w('hard', 'Hard difficulty') + w('raids', 'Robot raids and strikes')}</div></div>`;
+    const p = this.C.prefs, s = this.C.settings, r = (k, n, a, b, st) => `<label class="sl"><span>${n}</span><input type="range" min="${a}" max="${b}" step="${st}" value="${p[k]}" data-c="pref|${k}"><output>${k === 'volume' ? `${Math.round(p[k] * 100)}%` : p[k]}</output></label>`, c = (k, n) => `<label><input type="checkbox" ${p[k] ? 'checked' : ''} data-c="pref|${k}"> ${n}</label>`, w = (k, n) => `<label><input type="checkbox" ${s[k] ? 'checked' : ''} data-c="world|${k}"> ${n}</label>`;
+    return `<h2>${this.C.multi ? 'Menu' : 'Paused'}</h2><div class="row"><button class="main" data-a="resume">Back to game</button>${this.C.multi ? '' : '<button data-a="save">Save now</button>'}<button data-a="quit">${this.C.multi ? 'Leave world' : 'Save and quit'}</button><button data-a="report">Report a problem</button></div><div class="cols"><div style="width:300px"><h3>Settings</h3>${r('sens', 'Mouse speed', 0.2, 3, 0.1)}${r('fov', 'Field of view', 60, 105, 1)}${r('volume', 'Sound', 0, 1, 0.05)}<label>Graphics <select data-c="pref|quality">${['auto', 'low', 'medium', 'high'].map(q => `<option value="${q}" ${q === p.quality ? 'selected' : ''}>${q === 'auto' ? 'automatic' : q}</option>`).join('')}</select></label>${c('invert', 'Invert up and down')}${c('shake', 'Camera shake')}${c('tips', 'Tips for new players (H)')}${c('fps', 'Show FPS')}${this.C.multi ? c('diag', 'Share frame rate, ping and errors with the host') : ''}</div><div><h3>Controls</h3>${controlsHtml()}<h3>World: ${esc(s.name)}</h3><p>Seed ${esc(s.seed)}, ${esc(s.size)} planets</p>${this.C.multi ? '<p class="k">Only the host can change world rules.</p>' : w('hard', 'Hard difficulty') + w('raids', 'Robot raids and strikes')}</div></div>`;
   }
   set_pref(k, el) { const p = this.C.prefs; p[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value; this.C.applyPrefs(); el.blur(); } set_world(k, el) { this.api.ask({ t: 'set', [k]: el.checked }); el.blur(); }
+  do_report() { this.rep = this.api.report(); this.show('report'); const t = this.el.querySelector('textarea'); if (t) t.focus(); }
+  v_report() { return `<h2>Report a problem</h2><label>What happened, and what did you expect?<textarea id="note" rows="5" maxlength="1500"></textarea></label><p>This goes with it. Nothing is sent until you send it.</p><pre class="rep">${esc(this.rep)}</pre><div class="row"><button class="main" data-a="repCopy">Copy report</button><a class="btn" href="${esc(ISSUES)}" target="_blank" rel="noopener" data-a="repOpen">Open on GitHub</a><button data-a="repBack">Back</button></div><p class="k">GitHub is public and needs an account. Without one, copy the report and send it to whoever gave you the game.</p>`; }
+  repText() { const n = this.el.querySelector('#note').value.trim(); return `${n || '(nothing written)'}\n\n${this.rep}`; }
+  async do_repCopy() { const t = this.repText(); try { await navigator.clipboard.writeText(t); this.toast('Report copied'); return; } catch { /* the old way, for frames that refuse */ } const a = document.createElement('textarea'); a.value = t; this.el.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); this.toast(ok ? 'Report copied' : 'This browser would not copy. Select the text and copy it by hand', ok ? '' : 'bad'); }
+  do_repOpen(e) { e.target.closest('a').href = `${ISSUES}?title=${encodeURIComponent('Playtest: ')}&body=${encodeURIComponent(this.repText().slice(0, 5000))}`; }
+  do_repBack() { this.pause(); }
   do_resume() { this.api.resume(); } do_save() { if (this.api.saveNow()) this.toast('Saved in this browser'); } do_quit() { this.api.leave(); }
 }

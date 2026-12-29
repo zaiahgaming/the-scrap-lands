@@ -10,7 +10,7 @@ let save = null, salt; if (fs.existsSync(file)) { const d = JSON.parse(fs.readFi
 const W = new World(save ? { save, multi: true, maxPlayers: Number(arg('players', 30)) } : { multi: true, maxPlayers: Number(arg('players', 30)), settings: { name: arg('name', 'Scrap Lands world'), seed: arg('seed', ''), size: arg('size', 'medium'), hard: !!arg('hard', false), pvp: !!arg('pvp', false), raids: !arg('noraids', false), open: !arg('private-builds', false) } });
 W.onError = e => console.error('World error:', e); W.onDiag = p => { if (p.diag.err) console.log(`[diagnostics] ${p.name}: ${p.diag.fps} fps, ${p.diag.ping} ms, ${p.diag.err}`); };
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const server = http.createServer((q, r) => {
   const u = decodeURI(new URL(q.url, 'http://x').pathname); if (u === '/info.json') { r.writeHead(200, { 'content-type': TYPES['.json'], 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); r.end(JSON.stringify({ multi: true, name: W.settings.name, players: W.online().length, max: W.maxPlayers })); return; }
   const rel = u === '/' ? 'index.html' : u.slice(1), f = path.join(root, rel); if (!/^(index\.html|(client|shared|vendor)\/[\w.-]+)$/.test(rel) || !fs.existsSync(f)) { r.writeHead(404); r.end('Not found'); return; } r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' }); fs.createReadStream(f).pipe(r);
