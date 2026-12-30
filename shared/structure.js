@@ -81,7 +81,7 @@ export class Structure {
     this.pos = new Vector3().fromArray(data.pos); this.quat = new Quaternion().fromArray(data.quat);
     this.vel = new Vector3().fromArray(data.vel || [0, 0, 0]); this.ang = new Vector3().fromArray(data.ang || [0, 0, 0]);
     this.pieces = new Map(); this.slots = new Map();
-    this.air = data.air || {}; this.owner = data.owner || null; this.by = data.by || ''; this.tree = data.tree || null; this.fuel = 0;
+    this.air = data.air || {}; this.owner = data.owner || null; this.by = data.by || ''; this.tree = data.tree || null; this.fuel = 0; this.pads = data.pads || [null, null]; // where a rocket last stood on each planet
     for (const p of data.pieces || []) this.pieces.set(p.id, p);
     this.rev = 0; this.touch();
   }
@@ -125,7 +125,7 @@ export class Structure {
   data(full) {
     return {
       id: this.id, planet: this.planet, kind: this.kind, name: this.name, pos: r3(this.pos, 1e4), quat: this.quat.toArray().map(v => Math.round(v * 1e6) / 1e6),
-      vel: r3(this.vel), ang: r3(this.ang), tree: this.tree, air: full ? this.air : undefined,  owner: this.owner, by: this.by,
+      vel: r3(this.vel), ang: r3(this.ang), tree: this.tree, pads: this.kind === 'rocket' ? this.pads : undefined, air: full ? this.air : undefined,  owner: this.owner, by: this.by,
       pieces: [...this.pieces.values()].map(p => full ? p : pubPiece(p)),
     };
   }

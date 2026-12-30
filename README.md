@@ -8,7 +8,7 @@ Open the GitHub Pages address if Pages is switched on (Settings → Pages → De
 
     npx serve .        # or: python3 -m http.server
 
-You need a keyboard, a mouse and a desktop browser with WebGL. The world saves in that browser.
+You need a keyboard, a mouse and a desktop browser with WebGL. Worlds save in that browser.
 
 ## Play with friends
 
@@ -29,7 +29,7 @@ What helps most: play for half an hour without reading further than this, and no
 
 Tips for the first steps show in the top left. **H** hides them. Controls are on the title screen and under **Esc**. Graphics start on automatic, which drops from medium to low if the frame rate stays under 28.
 
-Good to know: the world saves in your browser, so clearing site data deletes it, and there is one saved world at a time.
+Good to know: worlds save in your browser, up to 20 of them, and a new one never replaces an old one. Clearing site data deletes them all, so use **Save to file** on the title screen for one you care about. **Open a world file** brings it back, also in another browser.
 
 ## First ten minutes
 
@@ -40,13 +40,13 @@ Good to know: the world saves in your browser, so clearing site data deletes it,
 5. Build a Furnace to turn scrap into metal bars, then a Tech Station to unlock metal walls, power, engines, robots and rockets.
 6. Plant seeds in a Garden Planter when you can defend it. Robots come at night.
 
-A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat Hull, a Propeller and a Seat. A rocket is a Rocket Foundation closed in with metal or alloy, an engine, a Fuel Tank and a Seat.
+A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat Hull, a Propeller and a Seat. A rocket is a Rocket Foundation closed in with metal or alloy, an engine, a Fuel Tank and a Seat. For Cinder, the second planet, add an Air Tank and wear an Air Suit: there is no air. **G** is the autopilot, which goes back to where the rocket last stood on that planet; then hold **C** to land. A rocket floats if you come down at sea.
 
 ## What is not done
 
 - **No public server list.** Friends need the host's address.
 - **It does not look realistic yet.** Everything you see is a model made in code, with wood, metal, paint and stone surfaces. It is detailed, but it is not photographic. Digging stops at solid rock about 3 metres down, so you can dig pits and trenches but not your own tunnels. The caves are part of the world and cannot be dug wider.
-- **Balance is only partly tested.** `node test/raids.mjs` fights the night raid at ten typical bases with a stand-in player, and raid sizes are set from that. A script has played the opening (gather, craft, chop) with real keys. Costs and hunger are still a guess. Nobody has played through to the second planet from nothing.
+- **Balance is only partly tested.** `node test/raids.mjs` fights the night raid at ten typical bases with a stand-in player, and raid sizes are set from that. A script has played the opening (gather, craft, chop) with real keys. `node test/journey.mjs` plays from an empty backpack to Cinder and home again without graphics: about an hour to an hour and a half of game time, almost half of it waiting for its one furnace. It knows every recipe and never gets lost, so expect people to take much longer. No person has done it yet, as far as we know. If you go down on Cinder you wake up on Harrow and your rocket stays there.
 - **30 players** passed an automated load test on one machine (steady updates, about 50 KB/s each). It has not been tried with 30 people.
 - Robots steer around things simply and can get stuck.
 - No touch or gamepad controls.
@@ -59,6 +59,6 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 | `shared/` | The whole simulation. Runs in the browser for single-player and in Node for multiplayer |
 | `client/` | Drawing, input, panels, sound |
 | `server/` | Hosts a shared world |
-| `test/` | `npm test` for the rules; `test/first.mjs`, `test/opening.mjs`, `test/dig.mjs`, `test/pit.mjs`, `test/giant.mjs`, `test/caves.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load`; `test/raids.mjs` measures how hard raids are |
+| `test/` | `npm test` for the rules; `test/first.mjs`, `test/opening.mjs`, `test/dig.mjs`, `test/pit.mjs`, `test/giant.mjs`, `test/caves.mjs`, `test/worlds.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load`; `test/raids.mjs` measures how hard raids are; `test/journey.mjs [seed] [size]` plays from nothing to Cinder and back |
 
 Uses [three.js](https://threejs.org) (MIT, in `vendor/`) and [ws](https://github.com/websockets/ws).

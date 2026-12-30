@@ -1,7 +1,7 @@
 // The player's side: input, movement, building, driving, and the link to the world.
 import * as T from 'three';
 import { World } from '../shared/world.js';
-import { makePlanets, gravityAt, UP, girth, hitTrunk, GIANT } from '../shared/planet.js';
+import { DAY, makePlanets, gravityAt, UP, girth, hitTrunk, GIANT } from '../shared/planet.js';
 import { Structure, pushSphere, rayStructs, slotKey, SIDE, r3, rooms, cellAt } from '../shared/structure.js';
 import { checkPlace, checkDig, deckAt, seatFoundation, LIFT } from '../shared/place.js';
 import { stepVehicle, phys, rocketPower } from '../shared/vehicle.js';
@@ -15,7 +15,7 @@ import { Sound, surface } from './audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), $ = id => document.getElementById(id);
 const v = V(), w = V(), a = V(), b = V(), q = new T.Quaternion(), m4 = new T.Matrix4();
-const SAVE = 'scraplands-save-1', PREFS = 'scraplands-prefs';
+const SLOTS = Array.from({ length: 20 }, (_, i) => `scraplands-save-${i + 1}`), PREFS = 'scraplands-prefs';
 // Storage can be missing or refuse, for example inside a locked-down frame.
 const stored = k => { try { return localStorage.getItem(k); } catch { return null; } }, keep = (k, t) => { try { localStorage.setItem(k, t); return true; } catch { return false; } };
 const load = (k, d) => { try { return JSON.parse(stored(k)) || d; } catch { return d; } };
@@ -57,14 +57,34 @@ function startSolo(opts) {
   try { world = new World(opts); } catch (e) { $('err').textContent = `That save could not be opened: ${e.message}`; return; } world.onError = e => { console.error(e); lastErr = String(e.message); };
   const r = world.join(m => receive(JSON.parse(JSON.stringify(m))), { key: 'solo', name: 'You' }); sendRaw = m => world.handle(r.id, JSON.parse(JSON.stringify(m)));
 }
-let warned = false; function saveNow() { if (!world) return; if (keep(SAVE, JSON.stringify(world.save()))) return true; if (!warned) ui.toast('This browser will not store saves here. Closing the page loses this world', 'bad'); warned = true; return false; }
+// Every world has its own place in the browser's storage, and a new one never takes another's.
+let slot = null, warned = false; const pack = () => JSON.stringify({ ...world.save(), at: Date.now() });
+function saveNow() { if (!world) return; if (slot && keep(slot, pack())) return true; if (!warned) ui.toast(SLOTS.some(stored) ? 'This browser has no room left for this world. Delete another one from the menu, or closing the page loses it' : 'This browser will not store saves here. Closing the page loses this world', 'bad'); warned = true; return false; }
 function leave() { saveNow(); location.reload(); }
 function startNet() {
   $('err').textContent = 'Connecting…'; ws = new WebSocket(location.href.replace(/^http/, 'ws').replace(/[#?].*/, '')); ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', pw: $('pw').value, name: $('name').value })); sendRaw = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'refuse') { $('err').textContent = m.err; ws.onclose = null; ws.close(); return; } receive(m); }; ws.onclose = () => { if (playing) { playing = false; unlock(); ui.close(); $('hud').hidden = true; $('menu').hidden = false; $('err').textContent = 'The connection to the host was lost. Reload the page to join again.'; $('go').disabled = true; } else $('err').textContent = 'The host did not answer.'; };
 }
-$('new').onclick = () => { if (stored(SAVE) && !$('new').dataset.sure) { $('new').dataset.sure = 1; $('new').textContent = 'Click again to replace your saved world'; return; } loading(() => startSolo({ settings: { seed: $('seed').value, size: $('size').value, hard: $('hard').checked } })); };
-$('cont').onclick = () => { const save = load(SAVE, null); if (!save) { $('err').textContent = 'The saved world is damaged and cannot be opened.'; return; } loading(() => startSolo({ save })); }; $('cont').hidden = !stored(SAVE); $('new').classList.toggle('main', !stored(SAVE));
+const freeSlot = () => SLOTS.find(k => stored(k) === null), say = m => { $('err').textContent = m; };
+$('new').onclick = () => { slot = freeSlot(); if (!slot) { say(`There is room for ${SLOTS.length} worlds. Delete one first.`); return; } loading(() => { startSolo({ settings: { name: $('wname').value.trim(), seed: $('seed').value, size: $('size').value, hard: $('hard').checked } }); if (world) keep(slot, pack()); }); };
+function worlds() {
+  const l = SLOTS.map((key, i) => { const text = stored(key); if (text === null) return null; const s = load(key, null), g = s && s.settings; if (!g) return { key, text, at: 0, name: `World ${i + 1}`, info: 'damaged' }; const day = Math.floor((s.t || 0) / DAY) + 1, h = (Date.now() - s.at) / 36e5; return { key, text, at: s.at || 0, name: g.name && g.name !== 'New world' ? g.name : `Seed ${g.seed}`, info: `${g.size} planet${g.hard ? ', hard' : ''}, day ${day}${s.at ? `, played ${h < 1 ? 'just now' : h < 24 ? 'today' : h < 48 ? 'yesterday' : `${Math.floor(h / 24)} days ago`}` : ''}` }; }).filter(Boolean).sort((x, y) => y.at - x.at);
+  $('cont').hidden = !l.length; $('new').classList.toggle('main', !l.length); if (l.length) { $('cont').textContent = `Continue ${l[0].name}`; $('cont').onclick = () => play(l[0]); }
+  $('worlds').replaceChildren(...l.map(x => {
+    const row = document.createElement('div'), n = document.createElement('span'), b = document.createElement('b'), i = document.createElement('small'); b.textContent = x.name; i.textContent = x.info; n.append(b, i); row.append(n);
+    const but = (t, f) => { const e = document.createElement('button'); e.textContent = t; e.setAttribute('aria-label', `${t}: ${x.name}`); e.onclick = () => f(e); row.append(e); };
+    but('Play', () => play(x)); but('Save to file', () => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([x.text], { type: 'application/json' })); a.href = u; a.download = `scrap-lands-${x.name.replace(/[^\w-]+/g, '-').slice(0, 40)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); });
+    but('Delete', e => { if (e.dataset.sure) { localStorage.removeItem(x.key); worlds(); return; } e.dataset.sure = 1; e.textContent = 'Really delete?'; e.className = 'main'; setTimeout(() => { delete e.dataset.sure; e.textContent = 'Delete'; e.className = ''; }, 4000); });
+    return row;
+  }));
+}
+function play(x) { const save = load(x.key, null); if (!save || !save.settings) { say('The saved world is damaged and cannot be opened.'); return; } slot = x.key; loading(() => startSolo({ save })); }
+$('open').onclick = () => $('file').click(); $('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = ''; if (!f) return; const text = await f.text(); let s = null; try { s = JSON.parse(text); } catch { /* said below */ }
+  if (!s || !s.v || !s.settings || !Array.isArray(s.structs) || !Array.isArray(s.players)) { say('That file is not a saved world.'); return; }
+  const key = freeSlot(); say(!key ? `There is room for ${SLOTS.length} worlds. Delete one first.` : keep(key, text) ? '' : 'This browser has no room for that world.'); worlds();
+};
+worlds();
 $('keys').innerHTML = controlsHtml(); $('ver').textContent = VERSION; if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) $('err').textContent = 'This needs a keyboard and mouse, so it will not work on a phone or tablet.';
 // Making a world blocks the page for a moment, so the message has to be on screen first.
 let began = 0; function loading(go) { if (playing || !$('veil').hidden) return; $('err').textContent = ''; $('veil').hidden = false; $('veil').className = ''; let gone = false; const run = () => { if (gone) return; gone = true; go(); if (!playing) $('veil').hidden = true; }; requestAnimationFrame(() => setTimeout(run, 20)); setTimeout(run, 400); } // the timer is for a tab that is hidden or too busy to draw
@@ -104,7 +124,7 @@ const REC = {
   tp(m) { leaveSeat(); teleport(m.pos); }, toast(m) { ui.toast(m.m, m.k); if (m.k === 'bad') snd.play('alarm'); }, chat(m) { ui.chat(m); }, got(m) { ui.toast(m.l.map(([i, n]) => `+${n} ${ITEMS[i].n}`).join(', ')); snd.play('pick'); },
   ouch(m) { $('hurt').style.opacity = clamp(m.n / 25, 0.25, 0.9); setTimeout(() => $('hurt').style.opacity = 0, 120); view.jolt(clamp(m.n / 40, 0.15, 0.7)); snd.play('hurt'); }, raid(m) { C.raids = m.r; }, tech(m) { C.tech = m.tech; if (m.new) { ui.toast(`Technology unlocked: ${ui.techName(m.new)}`); snd.play('good'); } ui.refresh(); }, settings(m) { C.settings = m.settings; ui.refresh(); },
   panel(m) { ui.machine(m.x); if (m.x) unlock(); }, air(m) { const s = C.structs.get(m.s); if (s) { s.airNow = m.air; s.leaks = m.leaks; s.roomN = m.rooms; } }, pong(m) { ping = performance.now() - m.c; },
-  seat(m) { if (m.s == null) { leaveSeat(true); return; } const s = C.structs.get(m.s), p = s && s.pieces.get(m.p); if (!p) return; P.seat = { s, p }; P.drive = m.drive; P.on = null; P.thr = 0; C.build = null; P.fwd.set(0, 0, -1).applyAxisAngle(UP, p.r || 0); P.pitch = 0; P.third = m.drive && s.kind !== 'base' ? P.third : false; ui.close(); },
+  seat(m) { if (m.s == null) { leaveSeat(true); return; } const s = C.structs.get(m.s), p = s && s.pieces.get(m.p); if (!p) return; P.seat = { s, p }; if (m.pads) s.pads = m.pads; P.drive = m.drive; P.on = null; P.thr = 0; C.build = null; P.fwd.set(0, 0, -1).applyAxisAngle(UP, p.r || 0); P.pitch = 0; P.third = m.drive && s.kind !== 'base' ? P.third : false; ui.close(); },
   fx(m) {
     const up = P.up, rig = m.id != null && view.bots.get(m.id) && view.bots.get(m.id).rig, man = m.by != null && view.people.get(m.by) && view.people.get(m.by).rig, close = p => clamp(1 - P.pos.distanceTo(v.fromArray(p)) / 16, 0, 1);
     if (m.k === 'wind') { if (rig) { rig.wind = m.d; snd.play('growl', C.robots.get(m.id).p); } return; } if (m.k === 'swing') { if (man) man.swing = 0; return; } if (m.k === 'shot' && man) man.shot = 0; if (m.k === 'zap' && rig) rig.shot = 0; if (m.k === 'slam' && rig) { rig.wind = 0; rig.atk = 0; view.jolt(close(m.pos) * (rig.kind === 'brute' ? 0.55 : 0.22)); } if (m.k === 'spark' && rig) rig.hurt = 1;
@@ -312,7 +332,7 @@ const trees = s => view.near.filter(i => i.r && !goneSet.has(i.id));
 function drive(s, dt) {
   const k = c => free() && keys.has(c) ? 1 : 0, hard = C.settings.hard, inp = { driven: true, f: k('KeyW') - k('KeyS'), s: k('KeyD') - k('KeyA'), brake: s.kind !== 'rocket' && !!k('Space'), up: k('Space') - k('KeyC'), roll: k('ArrowRight') - k('ArrowLeft'), boost: !!k('ShiftLeft') };
   if (s.kind === 'rocket') { if (hard) { P.thr = clamp(P.thr + (k('Space') - k('KeyC')) * dt * 0.7, 0, 1); inp.thr = P.thr; } if (s.auto) { inp.auto = s.auto; if (inp.f || inp.up || inp.s) { s.auto = null; inp.auto = null; ui.toast('Autopilot off'); } } } P.input = inp;
-  stepVehicle(s, inp, { planets: C.planets, hard, structs: [...C.structs.values()].filter(o => o !== s && o.pos.distanceToSquared(s.pos) < (o.radius + s.radius + 8) ** 2), trees }, dt); if (s.auto && s.auto.done) { s.auto = null; ui.toast('Arrived. Hold C to land'); }
+  stepVehicle(s, inp, { planets: C.planets, hard, structs: [...C.structs.values()].filter(o => o !== s && o.pos.distanceToSquared(s.pos) < (o.radius + s.radius + 8) ** 2), trees }, dt); if (s.auto && s.auto.done) { s.auto = null; ui.toast('Arrived above your landing place. Hold C to land'); }
   if (s.hitSpeed > 4) snd.play('clang'); const hit = s.hitSpeed || 0; s.hitSpeed = 0; s.net.p.copy(s.pos); s.net.q.copy(s.quat); vehAcc += dt; if (vehAcc > 0.07 || hit > 9) { vehAcc = 0; send({ t: 'veh', p: r3(s.pos), q: s.quat.toArray(), v: r3(s.vel), w: r3(s.ang), b: s.burn || 0, l: s.landed ? 1 : 0, a: s.auto ? s.auto.to : null, hit }); }
 }
 

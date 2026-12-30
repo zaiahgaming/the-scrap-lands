@@ -21,12 +21,16 @@
   <p>A huge rocket broke up over this planet. Use the pieces to survive, build, drive and fly.</p>
   <p id="err" class="bad" role="alert"></p>
   <div id="solo">
-    <button id="cont" class="main big" hidden>Continue saved world</button> <button id="new" class="main big">New world</button>
+    <button id="cont" class="main big" hidden>Continue</button> <button id="new" class="main big">New world</button>
     <div class="opts">
+      <label class="r">World name <input id="wname" placeholder="optional" maxlength="40"></label>
       <label>World seed <input id="seed" placeholder="random" maxlength="40"></label>
       <label>Planet size <select id="size"><option>small</option><option selected>medium</option><option>large</option><option>huge</option></select></label>
       <label class="r"><input type="checkbox" id="hard"> Hard: tougher robots and manual rocket flight</label>
     </div>
+    <h3>Your worlds</h3>
+    <div id="worlds"></div>
+    <button id="open">Open a world file</button><input id="file" type="file" accept=".json,application/json" hidden>
   </div>
   <div id="join" hidden>
     <label>Your name <input id="name" maxlength="18" placeholder="optional"></label>
@@ -37,7 +41,7 @@
   </div>
   <h3>Controls</h3>
   <div id="keys"></div>
-  <p class="k"><span id="ver"></span>, an early test version. Needs a keyboard and mouse. The world saves in this browser. <a href="https://github.com/zaiahgaming/the-scrap-lands/issues" target="_blank" rel="noopener">Known problems and reports</a></p>
+  <p class="k"><span id="ver"></span>, an early test version. Needs a keyboard and mouse. Worlds save in this browser only, so keep a file of one you care about. <a href="https://github.com/zaiahgaming/the-scrap-lands/issues" target="_blank" rel="noopener">Known problems and reports</a></p>
 </div></main>
 <div id="veil" hidden><p>Making the world</p></div>
 <script>

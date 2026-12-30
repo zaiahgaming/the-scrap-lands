@@ -88,3 +88,7 @@ textarea{display:block;width:100%;margin-top:4px;resize:vertical}
 #veil.gone{opacity:0}
 #drag{position:fixed;left:0;top:0;width:46px;height:46px;pointer-events:none;z-index:9}
 body:has(#panel:not([hidden])) :is(#hot,#hotname){visibility:hidden}
+#worlds{max-height:210px;overflow:auto;margin-bottom:8px}
+#worlds>div{display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid #333b40}
+#worlds span{flex:1;min-width:0;overflow-wrap:anywhere}
+#worlds small{display:block;color:#b7b1a4;font-size:12px}

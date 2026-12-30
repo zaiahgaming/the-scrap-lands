@@ -112,6 +112,15 @@ export class Planet {
     const A = this.caveOf(from), B = this.caveOf(to); if (!A && !B) return null; if (A && A !== B) return A.way(from, A.front, out) || out.copy(A.front); if (A) return A.way(from, to, out);
     const alt = this.groundAt(from, _o).alt; B.local(_t.copy(from).sub(this.center).normalize(), _l); return _l.x > -3 && _l.x <= B.tm + 0.5 && Math.abs(_l.z) < B.w + 0.6 && alt < B.f0 + 2 ? B.way(from, to, out) || null : out.copy(B.front);
   }
+  // The closest flat, dry, open ground to a direction, for a rocket to come down on.
+  landingNear(dir) {
+    const x = new Vector3(dir.y, dir.z, dir.x).cross(dir).normalize(), z = new Vector3().copy(dir).cross(x), d = new Vector3(), n = new Vector3(), at = new Vector3(); let best = null, bs = 0;
+    for (let r = 0; r < this.R * 3; r += 10) for (let i = 0, k = Math.max(1, Math.min(40, Math.round(r / 5))); i < k; i++) {
+      const t = i / k * 6.2832, e = r / this.R; d.copy(dir).multiplyScalar(Math.cos(e)).addScaledVector(x, Math.cos(t) * Math.sin(e)).addScaledVector(z, Math.sin(t) * Math.sin(e)).normalize(); const h = this.hDir(d); if (this.sea && (h < 1.8 || h > 45)) continue;
+      const flat = this.normalAt(d, n, 3).dot(d); if (flat < 0.95 || flat <= bs || this.hollow(d)) continue; this.pointOn(d, 0, at); let free = true; this.eachNear(at, 24, it => { if (it.r && it.pos.distanceTo(at) < (it.type === 'giant' ? 24 : it.kind === 'tree' ? 7 : 4)) free = false; }); if (!free) continue;
+      best = d.toArray(); bs = flat; if (flat > 0.985) return best;
+    } return best || dir.toArray();
+  }
   // Is there a cave close by, so that a straight line has to be checked in small steps?
   nearCave(pos) { _t.copy(pos).sub(this.center).normalize(); return !!this.cavesAt(_t.x, _t.y, _t.z); }
   // Which way the ground or cave floor under something faces.

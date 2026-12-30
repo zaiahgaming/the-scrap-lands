@@ -109,6 +109,8 @@ function sub(s, inp, env, dt) {
         a.copy(up).cross(PU); T.addScaledVector(a, P.I * 3 * wet);
         if (inp.brake) F.addScaledVector(s.vel, -m * 0.8 * wet);
       }
+    } else if (s.kind === 'rocket') { // a rocket floats, upright, with its door just above the water
+      const d = Math.min(1.6, 0.9 - alt); if (d > 0) { F.addScaledVector(PU, m * (d * 11 - s.vel.dot(PU) * 3)); F.addScaledVector(s.vel, -m * 0.9 * Math.min(1, d)); a.copy(up).cross(PU); T.addScaledVector(a, P.I * 4).addScaledVector(s.ang, -P.I * 2); }
     } else if (alt < 0.4) { F.addScaledVector(s.vel, -m * 1.4); T.addScaledVector(s.ang, -P.I * 2); F.addScaledVector(PU, m * 4.5 * Math.min(1, -alt + 0.4)); }
   }
   if (s.kind === 'rocket') rocket(s, P, inp, env, dt, planet, alt, PU, m);
@@ -163,8 +165,9 @@ function rocket(s, P, inp, env, dt, planet, alt, PU, m) {
   const R = rocketPower(s), flying = !s.grounded_; s.grounded_ = false;
   const damp = env.hard ? 0.35 : 2.6; T.addScaledVector(s.ang, -P.I * damp);
   let use = 0; const maxA = R.thrust / m; s.burn = 0;
-  const ground = alt - planet.hDir(p.copy(s.pos).sub(planet.center).normalize());
+  const floor = planet.hDir(p.copy(s.pos).sub(planet.center).normalize()), ground = alt - (planet.sea ? Math.max(floor, 0) : floor);
   const landed = ground < 2.2 && s.vel.length() < 1.2;
+  if (landed && !(planet.sea && floor < 0.5)) { const o = s.pads[planet.index]; if (!o || (PU.x - o[0]) ** 2 + (PU.y - o[1]) ** 2 + (PU.z - o[2]) ** 2 > (1.5 / planet.R) ** 2) s.pads[planet.index] = [PU.x, PU.y, PU.z]; }
   if (env.hard && !inp.auto) {
     const thr = Math.max(0, Math.min(1, inp.thr || 0));
     F.addScaledVector(up, R.thrust * thr); use = thr;
@@ -178,14 +181,18 @@ function rocket(s, P, inp, env, dt, planet, alt, PU, m) {
       const mine = planet.index === inp.auto.to;
       if (!mine && ground < 260) { des.copy(PU).multiplyScalar(20 + ground * 0.3); }
       else {
-        a.normalize(); const over = tgt.hDir(a);
+        a.normalize(); const over = tgt.sea ? Math.max(0, tgt.hDir(a)) : tgt.hDir(a);
         const gap = dist - over - 130;
-        if (gap > 25 || !mine) {
+        if (mine && inp.auto.low) { // over the ground: go to the landing place, then come down to 25 m above it
+          inp.auto.site ||= new Vector3().fromArray(s.pads[planet.index] || planet.landingNear(PU)); const far = Math.acos(Math.min(1, inp.auto.site.dot(PU))) * planet.R, want = far > 12 ? 130 : 25;
+          b.copy(inp.auto.site).addScaledVector(PU, -inp.auto.site.dot(PU)); if (b.lengthSq() > 1e-12) des.copy(b.normalize()).multiplyScalar(Math.min(far * 0.5, Math.sqrt(7 * planet.R))); des.addScaledVector(PU, Math.max(-22, Math.min(30, (want - ground) * 0.5)));
+          if (far < 2.5 && ground < 30 && s.vel.length() < 3) inp.auto.done = true;
+        } else if (gap > 25 || !mine) {
           const vmax = Math.min(300, Math.sqrt(2 * Math.max(2, maxA * 0.45) * Math.max(gap, 0)) + 6);
           des.copy(a).multiplyScalar(-vmax);
           // Steer around the planet we are leaving if it is in the way.
           if (!mine && des.dot(PU) < 0) { des.addScaledVector(PU, -des.dot(PU)).normalize().multiplyScalar(Math.min(120, vmax)).addScaledVector(PU, 8); }
-        } else { inp.auto.done = true; }
+        } else inp.auto.low = true;
       }
     } else {
       const k = Math.max(1, Math.min(9, ground / 60));

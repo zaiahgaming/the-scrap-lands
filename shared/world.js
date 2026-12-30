@@ -317,7 +317,7 @@ export class World {
     for (const q of this.players.values()) if (q.online && q.seat && q.seat[0] === s.id && q.seat[1] === pc.id) return 'Someone is sitting there';
     this.unseat(p); p.seat = [s.id, pc.id]; p.on = null; p.panel = null;
     if (this.seatOf(s, pc.id) === 0) { s.driver = p.id; s.remote = 0; s.sleep = false; s.auto = null; }
-    p.dirty = true; this.to(p.id, { t: 'seat', s: s.id, p: pc.id, drive: s.driver === p.id }); return null;
+    p.dirty = true; this.to(p.id, { t: 'seat', s: s.id, p: pc.id, drive: s.driver === p.id, pads: s.kind === 'rocket' ? s.pads : undefined }); return null;
   }
   unseat(p) {
     if (!p.seat) return; const s = this.structs.get(p.seat[0]); p.seat = null; p.dirty = true;
