@@ -23,6 +23,20 @@ Each player's password finds their saved progress. The host stores only a salted
 
 Players can share frame rate, ping and error messages with the host. The join screen says so, and it can be turned off there or in Esc settings.
 
+## The Sandbox empire
+
+A finished world to mess about in, with an empire on both planets and everything unlocked. Alone: **Add the Sandbox empire** on the title screen, then **Play**. Each click adds a fresh copy and touches none of your other worlds. With friends:
+
+    npm start -- --save sandbox
+
+The first start makes a copy in `saves/sandbox.json` and carries on from that copy afterwards. Delete the file to start over.
+
+You wake up in a walled capital. The Supply Hall beside you is full and free to take. There is a 22-storey tower, a factory that turns scrap in the ground into wire, circuits, alloy and rounds, gardens, an arena, a treehouse village, a harbour, and a cosmodrome outside the west gate. The Imperial Ferry there flies to Cinder and back by itself, about five times an hour by day, and waits for charge at night. Cinder has an airtight colony with its own mine. Watchtowers stand all over both planets. It was all put up under the same rules as your own hammer, so you can change or tear down any of it.
+
+Night raids are off here, so nobody wrecks it. Alone you can switch them on in the Esc settings. In multiplayer nobody can yet. Nothing in the factory uses stone, so its overflow bins fill up with it after a few hours of play and the lines slow down until someone empties them.
+
+`node worlds/make-sandbox.mjs` builds the world again from its plan.
+
 ## Playtesting
 
 What helps most: play for half an hour without reading further than this, and note where you got stuck, bored or confused. **Esc → Report a problem** makes a report with the details needed (world seed, position, graphics card, browser, errors). Copy it, or open it as an issue on GitHub. Nothing is sent by itself.
@@ -59,6 +73,7 @@ A car is a Vehicle Foundation or two, four Wheels and a Seat. A boat is a Boat H
 | `shared/` | The whole simulation. Runs in the browser for single-player and in Node for multiplayer |
 | `client/` | Drawing, input, panels, sound |
 | `server/` | Hosts a shared world |
-| `test/` | `npm test` for the rules; `test/first.mjs`, `test/opening.mjs`, `test/dig.mjs`, `test/pit.mjs`, `test/giant.mjs`, `test/caves.mjs`, `test/worlds.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load`; `test/raids.mjs` measures how hard raids are; `test/journey.mjs [seed] [size]` plays from nothing to Cinder and back |
+| `worlds/` | The Sandbox empire, and the script that builds it |
+| `test/` | `npm test` for the rules; `test/sandbox.mjs` walks through every door of the Sandbox; `test/first.mjs`, `test/opening.mjs`, `test/dig.mjs`, `test/pit.mjs`, `test/giant.mjs`, `test/caves.mjs`, `test/worlds.mjs`, `test/anim.mjs`, `test/look.mjs`, `test/sound.mjs`, `test/browser.mjs` and `test/scenes.mjs` play it in Chromium (need Playwright); `npm run test:load` (`node test/load.mjs 30 sandbox` for the empire); `test/raids.mjs` measures how hard raids are; `test/journey.mjs [seed] [size]` plays from nothing to Cinder and back |
 
 Uses [three.js](https://threejs.org) (MIT, in `vendor/`) and [ws](https://github.com/websockets/ws).

@@ -4,9 +4,9 @@ import { WebSocketServer } from 'ws';
 import { World } from '../shared/world.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]?.startsWith('--') || process.argv[i + 1] === undefined ? true : process.argv[i + 1]; };
-if (arg('help', false)) { console.log('Options: --port 8080 --name "My world" --seed text --size small|medium|large|huge --hard --pvp --noraids --private-builds --players 30 --save name'); process.exit(0); }
+if (arg('help', false)) { console.log('Options: --port 8080 --name "My world" --seed text --size small|medium|large|huge --hard --pvp --noraids --private-builds --players 30 --save name\n--save sandbox starts from the ready-made empire on both planets.'); process.exit(0); }
 const port = Number(arg('port', process.env.PORT || 8080)), file = path.join(root, 'saves', `${String(arg('save', 'world')).replace(/[^\w-]/g, '_')}.json`); fs.mkdirSync(path.dirname(file), { recursive: true });
-let save = null, salt; if (fs.existsSync(file)) { const d = JSON.parse(fs.readFileSync(file, 'utf8')); save = d.world; salt = d.salt; } salt ||= crypto.randomBytes(24).toString('hex');
+let save = null, salt; if (fs.existsSync(file)) { const d = JSON.parse(fs.readFileSync(file, 'utf8')); save = d.world; salt = d.salt; } else if (arg('save', '') === 'sandbox') { save = (await import('../worlds/sandbox.js')).default; console.log('Starting a new copy of the Sandbox empire.'); } salt ||= crypto.randomBytes(24).toString('hex');
 const W = new World(save ? { save, multi: true, maxPlayers: Number(arg('players', 30)) } : { multi: true, maxPlayers: Number(arg('players', 30)), settings: { name: arg('name', 'Scrap Lands world'), seed: arg('seed', ''), size: arg('size', 'medium'), hard: !!arg('hard', false), pvp: !!arg('pvp', false), raids: !arg('noraids', false), open: !arg('private-builds', false) } });
 W.onError = e => console.error('World error:', e); W.onDiag = p => { if (p.diag.err) console.log(`[diagnostics] ${p.name}: ${p.diag.fps} fps, ${p.diag.ping} ms, ${p.diag.err}`); };
 

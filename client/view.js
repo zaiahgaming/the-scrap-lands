@@ -6,7 +6,8 @@ import { daylight } from '../shared/caves.js';
 import { mulberry, hashInts, Noise, smooth, clamp } from '../shared/noise.js';
 import { pieceLocal } from '../shared/structure.js';
 import { S, PIECES, LINKS, CROPS } from '../shared/data.js';
-import { Geo, piece as pieceModel, natural, held, item as itemModel, MOVE, DOOR, mover, stamp, merge } from './models.js';
+import { Geo, piece as pieceModel, natural, held, item as itemModel, MOVE, DOOR, mover } from './models.js';
+import { drawBuild } from './builds.js';
 import { soilTex, soilMat, tuft, bloom } from './ground.js';
 import { makeRig, animate, detail, key, glow, halo, fireHalo, lampHalo, softHalo } from './rigs.js';
 
@@ -53,7 +54,7 @@ export class View {
     this.ghost = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ color: '#7fe08a', transparent: true, opacity: 0.42, depthWrite: false })); this.ghost.visible = false; this.scene.add(this.ghost);
   }
   setPlanets(planets) { this.planets = planets; this.trees = planets.map(p => { const t = { p, roots: [0, 1, 2, 3, 4, 5].map(f => ({ f, x: 0, y: 0, d: 0 })), group: new T.Group() }; this.scene.add(t.group); return t; }); this.makeSea(planets[0]); this.queue = []; }
-  quality(k) { if (this.q !== k) for (const o of this.structs.values()) o.rev = -1; this.q = k; if (this.ground) { const f = k === 'low' ? 0 : k === 'high' ? 2 : 1; for (const m of [this.ground, this.rock]) if (m.defines.FINE !== f) { m.defines.FINE = f; m.needsUpdate = true; } } this.r.setPixelRatio(Math.min(devicePixelRatio, k === 'low' ? 0.7 : k === 'high' ? 2 : 1.25)); this.sun.castShadow = k !== 'low'; this.far = k === 'low' ? 90 : k === 'high' ? 190 : 140; this.dirty = true; this.resize(); }
+  quality(k) { this.q = k; if (this.ground) { const f = k === 'low' ? 0 : k === 'high' ? 2 : 1; for (const m of [this.ground, this.rock]) if (m.defines.FINE !== f) { m.defines.FINE = f; m.needsUpdate = true; } } this.r.setPixelRatio(Math.min(devicePixelRatio, k === 'low' ? 0.7 : k === 'high' ? 2 : 1.25)); this.sun.castShadow = k !== 'low'; this.far = k === 'low' ? 90 : k === 'high' ? 190 : 140; this.dirty = true; this.resize(); }
   resize() { this.r.setSize(innerWidth, innerHeight, false); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
 
   // Adds grain, bump and material detail, so flat colour reads as worn wood, scuffed metal, chipped paint or stone blocks.
@@ -210,16 +211,9 @@ export class View {
   }
 
   // ---------- Buildings and vehicles ----------
+  flame() { const m = new T.Mesh(this.jet ||= jet(), this.jetMat ||= new T.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false })), h = glow(2.6, this.jetGlow ||= Object.assign(fireHalo.clone(), { opacity: 0.55 })); m.userData.keep = true; h.position.y = -0.3; m.add(h); return m; }
   struct(s) {
-    let o = this.structs.get(s.id); if (!o) { o = { g: new T.Group(), rev: -1, wheels: [] }; this.scene.add(o.g); this.structs.set(s.id, o); }
-    if (o.rev !== s.rev || o.vis !== s.vis) {
-      if (!s.mobile && o.size !== s.pieces.size) { o.size = s.pieces.size; this.dirty = true; } o.rev = s.rev; o.vis = s.vis; for (const c of [...o.g.children]) { o.g.remove(c); if (c.geometry && !c.userData.keep && !c.isSprite) c.geometry.dispose(); } o.wheels = []; o.movers = []; o.door ||= {}; o.aim ||= {}; o.lit = []; o.fire = []; const put = [], gl = new Geo(), L = {};
-      for (const p of s.pieces.values()) { pieceLocal(p, L); m4.compose(L.pos, q.setFromAxisAngle(UP, L.yaw), one); if (p.t === 'wheel') { const wg = new Geo(); pieceModel(wg, p); const m = this.solid(wg.done()); m.position.copy(L.pos); o.g.add(m); o.wheels.push([m, p]); continue; } put.push([stamp(p, this.q === 'low'), m4.clone()]); if (MOVE[p.t]) { const mk = `mv:${p.t}:${p.m | 0}`, m = this.solid(this.geos[mk] ||= mover(p)); m.userData.keep = true; m.rotation.order = 'YXZ'; o.g.add(m); o.movers.push({ m, p, yaw: L.yaw, at: L.pos.clone().add(v.fromArray(MOVE[p.t].at).applyAxisAngle(UP, L.yaw)) }); } if (p.t === 'window') { gl.m.copy(m4); gl.box(1.7, 1.3, 0.03, '#ffffff', 0, 1.55, 0); } if (p.st && (p.st.lit || (p.st.w && (p.t === 'campfire' || p.t === 'furnace')))) o.lit.push([L.pos.clone().add(v.set(0, p.t === 'lamp' ? 1.35 : 0.7, 0)), p.t === 'lamp' ? 20 : 15, p.t === 'lamp' ? '#ffdf9e' : '#ff8a3a', p.t === 'lamp' ? 1.5 : p.t === 'campfire' || p.t === 'furnace' ? 1.9 : 0]); if (PIECES[p.t].slot === 'under') o.fire.push(L.pos.clone()); }
-      if (put.length) o.g.add(this.solid(merge(put))); if (gl.p.length) { const m = new T.Mesh(gl.done(), this.glass); m.renderOrder = 3; o.g.add(m); }
-      for (const [lp, , c, size] of o.lit) if (size) { const h = glow(size, c === '#ffdf9e' ? lampHalo : fireHalo); h.position.copy(lp); o.g.add(h); }
-      o.flames = o.fire.map(p => { const m = new T.Mesh(this.jet ||= jet(), this.jetMat ||= new T.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false })), h = glow(2.6, this.jetGlow ||= Object.assign(fireHalo.clone(), { opacity: 0.55 })); m.userData.keep = true; h.position.y = -0.3; m.add(h); m.position.copy(p).y -= 1; o.g.add(m); return m; });
-    }
-    o.g.position.copy(s.pos); o.g.quaternion.copy(s.quat); if (o.flames) for (const f of o.flames) { const b = s.burn || 0; f.visible = b > 0.02; f.scale.set(1, 0.4 + b * (1 + Math.random() * 0.3), 1); }
+    const o = drawBuild(this, s); if (o.flames) for (const f of o.flames) { const b = s.burn || 0; f.visible = b > 0.02; f.scale.set(1, 0.4 + b * (1 + Math.random() * 0.3), 1); }
     if (o.movers.length) this.moveParts(s, o);
     if (o.wheels.length) { const f = s.vel.dot(v.set(0, 0, -1).applyQuaternion(s.quat)); o.roll = (o.roll || 0) - f / 0.45 * this.dt; const ph = s.phys_; for (const [m, p] of o.wheels) { const wh = ph && ph.wheels.find(x => x.id === p.id); m.rotation.set(o.roll * (p.d > 0 ? 1 : -1), 0, 0); m.rotation.order = 'YXZ'; m.rotation.y = (p.d > 0 ? 0 : Math.PI) + (wh && wh.steer || 0); } }
   }
@@ -249,13 +243,13 @@ export class View {
   shake(dt) { this.trauma = Math.max(0, this.trauma - dt * 1.9); const k = this.trauma * this.trauma * (this.C.prefs.shake === false ? 0 : 1), t = time.value * 31; if (k > 0.0005) this.cam.quaternion.multiply(q.setFromEuler(EU.set((Math.sin(t) + Math.sin(t * 2.3)) * 0.022 * k, (Math.sin(t * 1.3 + 2) + Math.sin(t * 2.9)) * 0.022 * k, Math.sin(t * 1.7 + 4) * 0.03 * k))); }
   solid(g) { const m = new T.Mesh(g, this.mat); m.castShadow = m.receiveShadow = true; return m; }
   link(l, C) {
-    const a = C.structs.get(l.a[0]), b = C.structs.get(l.b[0]), pa = a && a.pieces.get(l.a[1]), pb = b && b.pieces.get(l.b[1]); let o = this.links.get(l.id); if (!pa || !pb) return; if (!o) { o = { key: '' }; this.links.set(l.id, o); }
-    if (o.m && o.key === `${a.rev},${b.rev},${l.busy}`) { o.m.position.copy(a.pos); o.m.quaternion.copy(a.quat); return; } o.key = `${a.rev},${b.rev},${l.busy}`; if (o.m) { this.scene.remove(o.m); o.m.geometry.dispose(); }
-    const top = p => Math.min(1.1, (PIECES[p.t].size || [0, 2])[1] * 0.75), A = a.toLocal(a.piecePos(pa, w, top(pa)), new T.Vector3()), B = a.toLocal(b.piecePos(pb, w, top(pb)), new T.Vector3()), mid = A.clone().lerp(B, 0.5), sag = l.k === 'power' || l.k === 'signal'; mid.y -= sag ? 0.35 : 0;
+    const a = C.structs.get(l.a[0]), b = C.structs.get(l.b[0]), pa = a && a.pieces.get(l.a[1]), pb = b && b.pieces.get(l.b[1]); let o = this.links.get(l.id); if (!pa || !pb) return; if (a.piecePos(pa, w).distanceToSquared(this.cam.position) > 19600) { if (o && o.m) o.m.visible = false; return; } if (!o) { o = { key: '' }; this.links.set(l.id, o); }
+    const top = p => Math.min(1.1, (PIECES[p.t].size || [0, 2])[1] * 0.75), A = a.toLocal(a.piecePos(pa, w, top(pa)), new T.Vector3()), B = a.toLocal(b.piecePos(pb, w, top(pb)), new T.Vector3()), key = `${l.busy},${a.id},${[...A.toArray(), ...B.toArray()].map(x => Math.round(x * 20))}`;
+    if (o.m) { o.m.visible = true; o.m.position.copy(a.pos); o.m.quaternion.copy(a.quat); if (o.key === key) return; this.scene.remove(o.m); o.m.geometry.dispose(); } o.key = key; const mid = A.clone().lerp(B, 0.5), sag = l.k === 'power' || l.k === 'signal'; mid.y -= sag ? 0.35 : 0;
     const r = { power: 0.022, signal: 0.016, pipe: 0.09, belt: 0.16 }[l.k], g = new Geo(); g.add(new T.TubeGeometry(new T.QuadraticBezierCurve3(A, mid, B), sag ? 12 : 2, r, 7), l.busy ? '#a5803f' : LINKS[l.k].color); o.m = this.solid(g.done()); o.m.position.copy(a.pos); o.m.quaternion.copy(a.quat); this.scene.add(o.m);
   }
   unlink(id) { const o = this.links.get(id); if (o && o.m) this.scene.remove(o.m); this.links.delete(id); }
-  killStruct(id) { this.dirty = true; const o = this.structs.get(id); if (o) this.scene.remove(o.g); this.structs.delete(id); }
+  killStruct(id) { this.dirty = true; const o = this.structs.get(id); if (o) { this.scene.remove(o.g); o.g.traverse(m => { if (m.geometry && !m.isSprite && !m.userData.keep) m.geometry.dispose(); }); } this.structs.delete(id); }
   mob(map, id, make) { let o = map.get(id); if (!o) { o = make(); this.scene.add(o); map.set(id, o); } o.seen = time.value; return o; }
   sweep(map) { for (const [id, o] of map) if (o.seen !== time.value) { this.scene.remove(o); map.delete(id); } }
 
@@ -292,7 +286,7 @@ export class View {
   showGhost(g) { if (!g) { this.ghost.visible = false; return; } const k = `${g.t}|${g.m}`; if (this.ghostKey !== k) { this.ghostKey = k; const b = new Geo(); pieceModel(b, { t: g.t, m: g.m, x: 0, y: 0, z: 0 }); this.ghost.geometry.dispose(); this.ghost.geometry = b.done(); } this.ghost.visible = true; this.ghost.position.copy(g.pos); this.ghost.quaternion.copy(g.quat); this.ghost.material.color.set(g.err ? '#ff6a55' : '#7fe08a'); }
 
   frame(dt, st) { // st: {planet, up, t, head: under water}
-    this.dt = dt; time.value += dt; const p = st.planet, cam = this.cam.position, alt = cam.distanceTo(p.center) - p.R, air = p.index === 0 ? clamp(1 - (alt - 60) / 420, 0, 1) : 0; p.sunDir(st.t, this.skyU.sun.value); const sun = this.skyU.sun.value, up = p.upAt(cam, u.clone()), day = up.dot(sun);
+    this.dt = dt; time.value += dt; this.now = time.value; const p = st.planet, cam = this.cam.position, alt = cam.distanceTo(p.center) - p.R, air = p.index === 0 ? clamp(1 - (alt - 60) / 420, 0, 1) : 0; p.sunDir(st.t, this.skyU.sun.value); const sun = this.skyU.sun.value, up = p.upAt(cam, u.clone()), day = up.dot(sun);
     this.skyU.up.value.copy(up); this.skyU.air.value = air; this.skyU.day.value = day; this.skyMesh.position.copy(cam); const dk = smooth(-0.14, 0.2, day), space = 1 - air; const f = this.scene.fog, under = p.sea && alt < -0.02;
     this.deep = p.depth(cam); const D = this.dark.value.x = daylight(this.deep);
     f.color.setRGB(0.02, 0.03, 0.055).lerp(v2c.setRGB(0.5, 0.63, 0.74), dk).lerp(v2c.setRGB(0.85, 0.42, 0.2), Math.exp(-((day * 5) ** 2)) * 0.45); f.density = air * 0.0042; if (p.index === 1) { f.color.setRGB(0, 0, 0); f.density = 0; } if (under) { f.color.setRGB(0.008, 0.075, 0.1).multiplyScalar(0.3 + dk); f.density = 0.055; }

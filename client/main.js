@@ -79,6 +79,12 @@ function worlds() {
   }));
 }
 function play(x) { const save = load(x.key, null); if (!save || !save.settings) { say('The saved world is damaged and cannot be opened.'); return; } slot = x.key; loading(() => startSolo({ save })); }
+// The ready-made empire. Every click adds a fresh copy, in a place of its own.
+$('sand').onclick = async () => {
+  const key = freeSlot(), b = $('sand'); if (!key) { say(`There is room for ${SLOTS.length} worlds. Delete one first.`); return; } b.disabled = true; say('Fetching the Sandbox…');
+  try { const save = (await import('../worlds/sandbox.js')).default; say(keep(key, JSON.stringify({ ...save, at: Date.now() })) ? '' : 'This browser has no room for that world.'); } catch { say('The Sandbox world could not be loaded. Check your connection and try again.'); }
+  b.disabled = false; worlds();
+};
 $('open').onclick = () => $('file').click(); $('file').onchange = async () => {
   const f = $('file').files[0]; $('file').value = ''; if (!f) return; const text = await f.text(); let s = null; try { s = JSON.parse(text); } catch { /* said below */ }
   if (!s || !s.v || !s.settings || !Array.isArray(s.structs) || !Array.isArray(s.players)) { say('That file is not a saved world.'); return; }
@@ -294,11 +300,11 @@ function deckBy(list, going) {
 }
 const roomDry = () => { const id = rooms(P.on).cell.get(cellAt(P.on.toLocal(P.pos, v))); return id && id !== 'out'; };
 function collide(list, h, moving) {
-  let floor = false, touch = null, climb = false; const vn0 = P.vel.dot(P.up);
+  let floor = false, touch = null, climb = false, rose = false; const vn0 = P.vel.dot(P.up);
   for (let pass = 0; pass < 2; pass++) for (const y of [0.34, 0.9, 1.42]) {
-    const c = v.copy(P.pos).addScaledVector(P.up, y).clone(), was = c.clone(), hit = []; if (!pushSphere(list, c, 0.33, { hit })) continue; let up = 0, wall = false; for (const x of hit) { const n = x.n.dot(P.up); up = Math.max(up, n); if (Math.abs(n) < 0.4) { wall = true; if (x.part === 'ladder') climb = true; } if (n > 0.5) { floor = true; touch = x.s; } }
-    // Step onto low ledges
-    if (wall && y < 0.5 && moving && (P.ground || P.swim) && !climb) { const lift = P.pos.clone().addScaledVector(P.up, 0.62).addScaledVector(wish, 0.14); if (![0.34, 0.9, 1.42].some(k => pushSphere(list, w.copy(lift).addScaledVector(P.up, k), 0.32))) { P.pos.addScaledVector(P.up, Math.min(0.62, h * 7)); floor = true; continue; } }
+    const c = v.copy(P.pos).addScaledVector(P.up, y).clone(), was = c.clone(), hit = []; if (!pushSphere(list, c, 0.33, { hit })) continue; let up = 0, wall = false; for (const x of hit) { const n = x.n.dot(P.up); up = Math.max(up, n); if (Math.abs(n) <= 0.5) { wall = true; if (x.part === 'ladder') climb = true; } if (n > 0.5) { floor = true; touch = x.s; } }
+    // Step onto low ledges, rising no more than the ledge needs
+    if (wall && y < 0.5 && moving && (P.ground || P.swim) && !climb) { const free = r => { const lift = P.pos.clone().addScaledVector(P.up, r).addScaledVector(wish, 0.14); return ![0.34, 0.9, 1.42].some(k => pushSphere(list, w.copy(lift).addScaledVector(P.up, k), 0.32)); }, r = free(0.62) && [0.2, 0.34, 0.48, 0.62].find(free); if (r) { P.pos.addScaledVector(P.up, Math.min(r, h * 7)); floor = rose = true; continue; } }
     P.pos.add(c).sub(was); for (const x of hit) { const rel = x.s.mobile && P.on !== x.s ? x.s.velAt(P.pos, w) : w.set(0, 0, 0), vn = P.vel.dot(x.n) - rel.dot(x.n); if (vn < 0) P.vel.addScaledVector(x.n, -vn); }
   }
   let trunk = null;
@@ -310,7 +316,9 @@ function collide(list, h, moving) {
   }
   P.trunk = trunk;
   { const k = P.planet.keepIn(P.pos, 1.78, a); if (k & 1) { const vn = P.vel.dot(a); if (vn < 0) P.vel.addScaledVector(a, -vn); } if (k & 2) { const vu = P.vel.dot(P.up); if (vu > 0) P.vel.addScaledVector(P.up, -vu); } }
-  P.climb = climb; P.planet.groundAt(P.pos, G); const stick = P.ground && !P.jumped && !touch && G.clear < 0.35 && vn0 <= 0.5; if (G.clear <= 0.01 || stick) { P.pos.addScaledVector(P.up, -G.clear); floor = true; const n = P.planet.slopeAt(P.pos, a), vn = P.vel.dot(n); if (vn < 0 || stick) P.vel.addScaledVector(n, -vn); }
+  P.climb = climb; P.planet.groundAt(P.pos, G); const stick = P.ground && !P.jumped && !touch && !rose && G.clear < 0.35 && vn0 <= 0.5; if (G.clear <= 0.01 || stick) { P.pos.addScaledVector(P.up, -G.clear); floor = true; const n = P.planet.slopeAt(P.pos, a), vn = P.vel.dot(n); if (vn < 0 || stick) P.vel.addScaledVector(n, -vn); }
+  // Walking off the top of a stair is not a jump. Where gravity is weak it would throw you over the railing.
+  if (!floor && P.ground && !P.jumped && !climb && !P.swim && !P.on) { const vu = P.vel.dot(P.up); if (vu > 0) P.vel.addScaledVector(P.up, -vu); }
   if (floor && !P.ground && vn0 < -14 && !P.swim) send({ t: 'fall', d: (-vn0 - 14) * 7 }); if (P.swim) floor = false; if (floor && vn0 > 0.6 && P.jumped > 0) floor = false; if (floor && !P.ground && vn0 < -2.5) { P.dipV = Math.max(-3.2, vn0 * 0.3); snd.play('step', null, surface(P, C, G)); if (vn0 < -9) view.jolt(0.35); } P.ground = floor;
   // Riding on something that moves: keep its speed when stepping on or off
   const on = touch && touch.mobile ? touch : P.on && !floor && G.clear > 0.1 && P.pos.distanceTo(P.on.pos) < P.on.radius + 1.2 && insideOf(P.on) ? P.on : null; if (on !== P.on) { if (P.on) P.vel.add(P.on.velAt(P.pos, w)); if (on) P.vel.sub(on.velAt(P.pos, w)); P.on = on; }

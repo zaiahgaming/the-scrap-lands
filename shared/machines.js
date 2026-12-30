@@ -28,13 +28,20 @@ export function accepts(p, item) {
     default: return false;
   }
 }
+// A conveyor leaves room for what the machine makes, or a furnace would fill up with wood and stop for good.
+const heap = { campfire: 20, furnace: 20, recycler: 40, oxygen: 20 };
+const feeds = (p, item) => {
+  if (!accepts(p, item) || !(room(p.inv, item) > 0)) return false; const most = heap[p.t]; if (!most) return true;
+  const n = p.inv.reduce((k, s) => k + (s && s.i === item ? s.n : 0), 0); if (n >= most) return false; if (n) return true;
+  if (FUEL[item] && p.t !== 'recycler' && p.inv.some(s => s && FUEL[s.i])) return false; return p.inv.filter(s => !s).length > (p.t === 'furnace' ? 2 : 1);
+};
 // What a conveyor may take out.
 function gives(p, item) {
   switch (p.t) {
     case 'storage': return true;
     case 'drill': return true;
     case 'campfire': return !COOK.fire[item] && !Object.hasOwn(FUEL, item);
-    case 'furnace': return !COOK.smelt[item] && (item === 'coal' || !Object.hasOwn(FUEL, item));
+    case 'furnace': return !COOK.smelt[item] && (item === 'coal' ? p.inv.some(s => s && s.i === 'wood') : !Object.hasOwn(FUEL, item)); // coal is its fuel, unless it is making coal
     case 'recycler': return item === 'biofuel';
     case 'crafter': { const r = p.cfg && RECIPES[p.cfg.recipe]; return !!r && item === r.out; }
     default: return false;
@@ -107,7 +114,7 @@ export function tickMachines(W, dt) {
   // 4. Pipes and conveyors
   for (const [[, p], [, q]] of G.pipes) for (const k in p.fl) if (PIECES[q.t].cap[k] && p.t !== 'sprinkler' && p.t !== 'planter') { const n = Math.min(4 * dt, p.fl[k], PIECES[q.t].cap[k] - q.fl[k]); if (n > 0) { p.fl[k] -= n; q.fl[k] += n; } }
   if (W.mt % 2 === 0) for (const [[, p], [, q], l] of G.belts) {
-    if (p.en === false) continue; const i = p.inv.findIndex(x => x && gives(p, x.i) && accepts(q, x.i) && room(q.inv, x.i) > 0); if (i < 0) { if (l.busy) { l.busy = null; W.all({ t: 'belt', id: l.id, i: null }); } continue; }
+    if (p.en === false) continue; const i = p.inv.findIndex(x => x && gives(p, x.i) && feeds(q, x.i)); if (i < 0) { if (l.busy) { l.busy = null; W.all({ t: 'belt', id: l.id, i: null }); } continue; }
     const x = p.inv[i], item = x.i; give(q.inv, item, 1); if (--x.n <= 0) p.inv[i] = null; if (l.busy !== item) { l.busy = item; W.all({ t: 'belt', id: l.id, i: item }); }
   }
   // 5. Air

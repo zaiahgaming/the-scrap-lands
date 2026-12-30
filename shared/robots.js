@@ -215,7 +215,7 @@ function botCtx(W, b, near, own, here) {
       switch (k) {
         case 'gather': if (total(b.inv) >= v[1] || full(b)) { b.job = null; return true; } if (!gather(v[0], dt)) { follow(W, b, own, here, dt, near); return t > 6; } return false;
         case 'priority': if (t >= v[3] || full(b)) { b.job = null; return true; } for (const w of v.slice(0, 3)) if (gather(w, dt)) return false; follow(W, b, own, here, dt, near); return t > 6;
-        case 'deposit': { const st = nearestStorage(W, b.planet, b.pos); if (!st) return true; if (!goTo(W, b, st[2], 3.2, dt, near) && b.stuck < 5) return t > 60; unload(b, st[1].inv); b.stuck = 0; return true; }
+        case 'deposit': { const st = nearestStorage(W, b.planet, b.pos, 200); if (!st) return true; if (!goTo(W, b, st[2], 3.2, dt, near) && b.stuck < 5) return t > 60; unload(b, st[1].inv); b.stuck = 0; return true; }
         case 'bring': if (!here) return true; if (!goTo(W, b, own.pos, 3.4, dt, near)) return t > 60; { const l = b.inv.filter(Boolean).map(s => [s.i, s.n]); b.inv.fill(null); if (l.length) W.award(own, l); return true; }
         case 'follow': follow(W, b, own, here, dt, near); return t >= v[0];
         case 'guard': if (!b.post || t === 0) b.post = b.pos.clone(); goTo(W, b, b.post, 1.5, dt, near); if (t >= v[0]) { b.post = null; return true; } return false;
